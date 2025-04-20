@@ -1,0 +1,21 @@
+* {
+  margin: 0;
+  padding: 0;
+  overscroll-behavior: none;
+}
+
+body {
+  width: 100vw;
+  height: 100svh;
+  display: flex;
+  justify-items: center;
+  align-items: center;
+}
+
+body>div {
+  margin-inline: auto;
+}
+
+canvas {
+  border: 1px solid black;
+}
