@@ -50,7 +50,9 @@ const hive = new Hive(canvas, {
   width: canvas.width * 0.8,
   insects: startingPieces,
   scrollable: true,
-  origin: false,
+  hexColor: '#eecd69',
+  stripedHexColor: '#e1625c99',
+  origin: true,
 })
 
 const players = [new Player(), new Player()]

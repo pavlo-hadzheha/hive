@@ -29,7 +29,16 @@ export class Board {
    *
    * @param {number} [opts.width] Width of the board (defaults to 80% of canvas)
    * @param {number} [opts.height] Height of the board (defaults to canvas height)
-   *
+
+   * @param {string} [opts.stripedHexColor] Color of the striped pattern
+   * @param {string} [opts.hexColor] Color of the hexagons
+   * 
+   * @param {string} [opts.pieceColor] Color of the insects
+   * 
+   * @param {boolean} [opts.centerPointIndicator=false] Draw the center point indicator
+   * @param {boolean} [opts.effectiveCenterPointIndicator=false] Draw the effective center point indicator
+   * 
+   * @param {boolean} [opts.showCoordinateInfo=false] Draw the coordinate info
    * @param {boolean|string} [opts.scrollable=false] Whether the board is scrollable. Can be:
    *   - true: scrollable in both directions
    *   - false: not scrollable
@@ -50,20 +59,33 @@ export class Board {
       yaxisColor = 'rgba(0, 0, 255, 0.3)',
       zoom = 1,
       scrollable,
+      stripedHexColor = Constants.DEFAULT_HEX_STRIPE_COLOR,
+      hexColor = Constants.DEFAULT_HEX_COLOR,
+      pieceColor = Constants.DEFAULT_PIECE_COLOR,
+      centerPointIndicator,
+      effectiveCenterPointIndicator,
+      showCoordinateInfo,
     } = {}
   ) {
     this.canvas = canvas
     this.ctx = this.canvas.getContext('2d', { alpha: false })
 
     this.height = height || this.canvas.height
-    this.origin = origin || false
-    this.xaxis = xaxis || false
-    this.yaxis = yaxis || false
+    this.origin = origin
+    this.xaxis = xaxis
+    this.yaxis = yaxis
     this.xaxisColor = xaxisColor
     this.yaxisColor = yaxisColor
+    this.centerPointIndicator = centerPointIndicator
+    this.effectiveCenterPointIndicator = effectiveCenterPointIndicator
+    this.showCoordinateInfo = showCoordinateInfo
+    this.stripedHexColor = stripedHexColor
+    this.hexColor = hexColor
+
+    this.pieceColor = pieceColor
 
     // Handle scrollable options
-    this.scrollable = scrollable || false
+    this.scrollable = scrollable
     this.offsetX = 0
     this.offsetY = 0
     this.zoom = zoom
@@ -74,7 +96,7 @@ export class Board {
     this.width = width || this.canvas.width
     this.height = height || this.canvas.height
 
-    this.pieces = []
+    this.insects = []
   }
 
   get centerX() {
@@ -112,7 +134,7 @@ export class Board {
     // Handle horizontal scrolling based on scrollable option
     if (this.scrollable === true || this.scrollable === 'horizontal') {
       this.offsetX -= event.deltaX / sensitivity
-      
+
       // Optional: Add limits to prevent scrolling too far horizontally
       const maxHorizontalOffset = this.hexSize * 15 // Adjust as needed
       this.offsetX = Math.max(-maxHorizontalOffset, Math.min(maxHorizontalOffset, this.offsetX))
@@ -121,7 +143,7 @@ export class Board {
     // Handle vertical scrolling based on scrollable option
     if (this.scrollable === true || this.scrollable === 'vertical') {
       this.offsetY -= event.deltaY / sensitivity
-      
+
       // Optional: Add limits to prevent scrolling too far vertically
       const maxVerticalOffset = this.hexSize * 15 // Adjust as needed
       this.offsetY = Math.max(-maxVerticalOffset, Math.min(maxVerticalOffset, this.offsetY))
@@ -135,14 +157,15 @@ export class Board {
 
   isWithinBoard(x, y, padding = 0) {
     return (
-      (x >= this.x - padding) & (x <= this.x + this.width + padding) &&
+      x >= this.x - padding &&
+      x <= this.x + this.width + padding &&
       y >= this.y - padding &&
       y <= this.y + this.height + padding
     )
   }
 
   setBoardCursor(x, y) {
-    const isHexUnderCursor = this.pieces.some((p) => this.isPieceUnderCursor(p.cellX, p.cellY, x, y))
+    const isHexUnderCursor = this.insects.some((p) => this.isPieceUnderCursor(p.col, p.row, x, y))
     if (this.selectedPiece) {
       this.canvas.style.cursor = 'grabbing'
     } else if (isHexUnderCursor) {
@@ -150,6 +173,17 @@ export class Board {
     } else {
       this.canvas.style.cursor = 'default'
     }
+  }
+
+  isPieceUnderCursor(col, row, x, y) {
+    // Convert the piece's cell coordinates to canvas coordinates
+    const [pieceCanvasX, pieceCanvasY] = this.boardToCanvasCoords(col, row)
+
+    // Calculate distance from cursor to piece center
+    const distance = Math.sqrt(Math.pow(pieceCanvasX - x, 2) + Math.pow(pieceCanvasY - y, 2))
+
+    // Check if the distance is less than the hex size (piece is under cursor)
+    return distance < this.hexSize * 0.9 // Using 0.9 as a factor to provide some margin
   }
 
   /**
@@ -291,18 +325,11 @@ export class Board {
           // Highlight the origin (0,0) hex differently
           if (this.origin && col === 0 && row === 0) {
             hex.setColor(Constants.ORIGIN_HEX_COLOR)
-          }
-          else {
+          } else {
             // Alternating colors for better grid visibility
-            const color = (col + row) % 2 === 0 ? Constants.DEFAULT_HEX_COLOR : '#c3e6ff'
+            const color = (col + row) % 2 === 0 ? this.hexColor : this.stripedHexColor
             hex.setColor(color)
           }
-
-          this.ctx.beginPath()
-          this.ctx.arc(x, y, 3, 0, Math.PI * 2)
-          this.ctx.fillStyle = 'blue'
-          this.ctx.fill()
-          this.ctx.closePath()
 
           hex.draw()
         }
@@ -329,6 +356,32 @@ export class Board {
       this.ctx.moveTo(originX, this.y)
       this.ctx.lineTo(originX, this.x + this.height)
       this.ctx.stroke()
+    }
+
+    // Draw original center point indicator
+    if (this.centerPointIndicator) {
+      this.ctx.beginPath()
+      this.ctx.arc(this.centerX, this.centerY, 3, 0, Math.PI * 2)
+      this.ctx.fillStyle = 'red'
+      this.ctx.fill()
+      this.ctx.closePath()
+    }
+
+    // Draw effective center point (with offset) indicator
+    if (this.effectiveCenterPointIndicator) {
+      this.ctx.beginPath()
+      this.ctx.arc(this.x + this.width / 2, this.y + this.height / 2, 3, 0, Math.PI * 2)
+      this.ctx.fillStyle = 'blue'
+      this.ctx.fill()
+      this.ctx.closePath()
+    }
+
+    // Draw coordinate info
+    if (this.showCoordinateInfo) {
+      this.ctx.font = '12px Arial'
+      this.ctx.fillStyle = 'black'
+      this.ctx.textAlign = 'left'
+      this.ctx.fillText(`Offset: (${Math.round(this.offsetX)}, ${Math.round(this.offsetY)})`, this.x + 10, this.y + 20)
     }
 
     // Reset line width

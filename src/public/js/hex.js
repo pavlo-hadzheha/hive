@@ -1,4 +1,5 @@
 import { Constants } from './constants.js'
+import { ControlPanel } from './control-panel.js'
 
 export class Hex {
   /** @type {import('./hive').Hive} */
@@ -11,7 +12,6 @@ export class Hex {
    * @param {string?} color
    */
   constructor(x, y, board, color = Constants.DEFAULT_HEX_COLOR) {
-    this.id = crypto.randomUUID()
     this.color = color
     this.isDragging = false
     this.lastTouched = null
@@ -61,15 +61,15 @@ export class Hex {
     this.board.ctx.fill()
 
     // Draw col, row coordinates in the center of the hex
-    const fs = this.size / 3.5
-    this.board.ctx.font = `${fs}px Arial`
-    this.board.ctx.textAlign = 'center'
-    this.board.ctx.fillStyle = this.color === 'black' ? 'white' : 'black'
-    const [col, row] = this.board.canvasToBoardCoords(this.x, this.y)
-    this.board.ctx.fillText(`${col},${row}`, this.x, this.y + 5)
+    // const fs = this.size / 3.5
+    // this.board.ctx.font = `${fs}px Arial`
+    // this.board.ctx.textAlign = 'center'
+    // this.board.ctx.fillStyle = this.color === 'black' ? 'white' : 'black'
+    // const [col, row] = this.board.canvasToBoardCoords(this.x, this.y)
+    // this.board.ctx.fillText(`${col},${row}`, this.x, this.y + 5)
 
-    const [q, r] = this.board.constructor.offsetToAxial(col, row)
-    this.board.ctx.fillText(`${q},${r}`, this.x, this.y - 5)
+    // const [q, r] = this.board.constructor.offsetToAxial(col, row)
+    // this.board.ctx.fillText(`${q},${r}`, this.x, this.y - 5)
 
     this.board.ctx.strokeStyle = this.color === 'black' ? 'white' : 'black'
     this.board.ctx.stroke()

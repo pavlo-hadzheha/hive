@@ -27,6 +27,8 @@ export class Hive extends Board {
    * @param {number} [opts.y=0] Y coordinate of top-left corner
    * @param {number} [opts.width] Width of the board (defaults to 80% of canvas)
    * @param {number} [opts.height] Height of the board (defaults to canvas height)
+   * @param {import('./insects').Insect[]} [opts.insects] Array of insects to display on the control panel
+   *
    */
   constructor(canvas, opts) {
     super(canvas, opts)
@@ -39,8 +41,9 @@ export class Hive extends Board {
       y: 0,
       width: this.canvas.width - this.width,
       height: this.canvas.height,
-      scrollable: 'vertical',
+      scrollable: false,
       hive: this, // Pass reference to this Hive instance
+      insects: opts.insects,
     })
 
     // Initialize buttons array instead of single resetButton
@@ -49,7 +52,7 @@ export class Hive extends Board {
     // Add the reset button to the array
     this.buttons.push(
       new Button(
-        this.x + this.width - 110, // Position from right edge
+        this.x + this.width - 140, // Position from right edge
         this.y + 10, // Position from top
         100, // Width
         30, // Height
@@ -67,7 +70,7 @@ export class Hive extends Board {
     // Create array of control buttons
     this.buttons.push(
       new Button(
-        this.x + this.width - 150, // Position from right edge
+        this.x + this.width - 180, // Position from right edge
         this.y + 10, // Position from top
         30, // Width
         30, // Height
@@ -79,7 +82,7 @@ export class Hive extends Board {
         }
       ),
       new Button(
-        this.x + this.width - 190, // Position from right edge
+        this.x + this.width - 220, // Position from right edge
         this.y + 10, // Position from top
         30, // Width
         30, // Height
@@ -186,12 +189,12 @@ export class Hive extends Board {
       return // Click outside board area
     }
 
-    const selectedPieceIndex = this.pieces.findLastIndex((p) => {
+    const selectedPieceIndex = this.insects.findLastIndex((p) => {
       return this.isPieceUnderCursor(p.col, p.row, canvasX, canvasY)
     })
 
     if (selectedPieceIndex !== -1) {
-      ;[this.selectedPiece] = this.pieces.splice(selectedPieceIndex, 1)
+      ;[this.selectedPiece] = this.insects.splice(selectedPieceIndex, 1)
       this.selectedPiece.isDragging = true
 
       // Store the canvas position for dragging
@@ -200,9 +203,9 @@ export class Hive extends Board {
 
       this.selectedPiece.lastTouched = Date.now()
       this.availableMoves = this.selectedPiece.getAvailableMoves(this)
-      this.setBoardCursor(canvasX, canvasY)
       this.draw()
     }
+    this.setBoardCursor(canvasX, canvasY)
   }
 
   onMouseMove(event) {
@@ -267,46 +270,28 @@ export class Hive extends Board {
       if (!this.availableMoves.some(([ax, ay]) => ax === dropCellCoordinates[0] && ay === dropCellCoordinates[1])) {
         this.selectedPiece.setCell(...prevCoordinates)
       } else {
-        const stackSize = this.pieces.filter(
+        const stackSize = this.insects.filter(
           (p) => dropCellCoordinates[0] === p.col && dropCellCoordinates[1] === p.row
         ).length
 
         this.selectedPiece.setStackIndex(stackSize)
       }
 
-      this.pieces.push(this.selectedPiece)
+      this.insects.push(this.selectedPiece)
       this.selectedPiece = null
       this.availableMoves = []
 
-      this.pieces = this.pieces.sort((a, b) => {
+      this.insects = this.insects.sort((a, b) => {
         if (a.stackIndex !== b.stackIndex) {
           return a.stackIndex - b.stackIndex
         }
         return b.lastTouched - a.lastTouched
       })
-      this.pieces = this.pieces.sort((a, b) => a.stackIndex - b.stackIndex)
-      this.setBoardCursor(canvasX, canvasY)
-      this.draw()
+      this.insects = this.insects.sort((a, b) => a.stackIndex - b.stackIndex)
     }
-  }
 
-  /**
-   * Checks if a piece is under the cursor
-   * @param {number} col - The cell X coordinate of the piece
-   * @param {number} row - The cell Y coordinate of the piece
-   * @param {number} x - The cursor X position in canvas coordinates
-   * @param {number} y - The cursor Y position in canvas coordinates
-   * @returns {boolean} True if the piece is under the cursor
-   */
-  isPieceUnderCursor(col, row, x, y) {
-    // Convert the piece's cell coordinates to canvas coordinates
-    const [pieceCanvasX, pieceCanvasY] = this.boardToCanvasCoords(col, row)
-
-    // Calculate distance from cursor to piece center
-    const distance = Math.sqrt(Math.pow(pieceCanvasX - x, 2) + Math.pow(pieceCanvasY - y, 2))
-
-    // Check if the distance is less than the hex size (piece is under cursor)
-    return distance < this.hexSize * 0.9 // Using 0.9 as a factor to provide some margin
+    this.setBoardCursor(canvasX, canvasY)
+    this.draw()
   }
 
   /**
@@ -315,7 +300,7 @@ export class Hive extends Board {
    * @returns {boolean}
    */
   isOccupied(_col, _row, axial = false) {
-    return this.pieces.some((_p) => {
+    return this.insects.some((_p) => {
       if (axial) {
         const [col, row] = Board.offsetToAxial(_p.col, _p.row)
         return col === _col && row === _row
@@ -331,18 +316,18 @@ export class Hive extends Board {
    * @returns {Insect[]}
    */
   getNeighborInsects(col, row, visibleOnly = false) {
-    const visiblePieces = visibleOnly ? this.getVisiblePieces() : this.pieces
+    const visiblePieces = visibleOnly ? this.getVisiblePieces() : this.insects
     const neighbors = visiblePieces.filter((p) => Board.isNeighbor(p.col, p.row, col, row))
 
     return neighbors
   }
 
   /**
-   * Returns all pieces that are visible (not blocked by other pieces in a stack)
-   * @returns {Array} Array of visible pieces
+   * Returns all insects that are visible (not blocked by other insects in a stack)
+   * @returns {Array} Array of visible insects
    */
   getVisiblePieces() {
-    const piecesByPosition = groupBy(this.pieces, (piece) => `${piece.col},${piece.row}`)
+    const piecesByPosition = groupBy(this.insects, (piece) => `${piece.col},${piece.row}`)
     return Object.values(piecesByPosition).map((stack) => maxBy(stack, 'stackIndex'))
   }
 
@@ -362,7 +347,7 @@ export class Hive extends Board {
       }
       visited.add(id)
 
-      for (const _piece of this.pieces) {
+      for (const _piece of this.insects) {
         if (
           (Board.isNeighbor(_piece.col, _piece.row, col, row) && !visited.has(_piece.id)) ||
           (_piece.col === col && _piece.row === row)
@@ -379,9 +364,9 @@ export class Hive extends Board {
    * @returns {boolean}
    */
   isHiveDisconnected() {
-    if (this.pieces.length < 2) return false
-    const visited = this.getConnectedPiecesFrom(this.pieces.at(0))
-    return visited.size !== this.pieces.length
+    if (this.insects.length < 2) return false
+    const visited = this.getConnectedPiecesFrom(this.insects.at(0))
+    return visited.size !== this.insects.length
   }
 
   /**
@@ -389,13 +374,13 @@ export class Hive extends Board {
    * @returns {void}
    */
   addPiece(piece) {
-    this.pieces.push(piece)
+    this.insects.push(piece)
     piece.setBoard(this)
     this.draw()
   }
 
   /**
-   * @description Draws the board and the pieces on it
+   * @description Draws the board and the insects on it
    */
   draw() {
     this.clear()
@@ -403,7 +388,7 @@ export class Hive extends Board {
     // Draw the grid
     this.drawGrid()
 
-    this.pieces.forEach((piece) => {
+    this.insects.forEach((piece) => {
       // Check if piece is within view bounds with some padding
       const [canvasX, canvasY] = this.boardToCanvasCoords(piece.col, piece.row)
       if (this.isWithinBoard(canvasX, canvasY, this.hexSize)) {
@@ -425,26 +410,6 @@ export class Hive extends Board {
     this.ctx.strokeStyle = 'black'
     this.ctx.stroke()
     this.ctx.closePath()
-
-    // Draw original center point indicator
-    this.ctx.beginPath()
-    this.ctx.arc(this.centerX, this.centerY, 3, 0, Math.PI * 2)
-    this.ctx.fillStyle = 'red'
-    this.ctx.fill()
-    this.ctx.closePath()
-
-    // Draw effective center point (with offset) indicator
-    this.ctx.beginPath()
-    this.ctx.arc(this.x + this.width / 2, this.y + this.height / 2, 3, 0, Math.PI * 2)
-    this.ctx.fillStyle = 'blue'
-    this.ctx.fill()
-    this.ctx.closePath()
-
-    // Draw coordinate info
-    this.ctx.font = '12px Arial'
-    this.ctx.fillStyle = 'black'
-    this.ctx.textAlign = 'left'
-    this.ctx.fillText(`Offset: (${Math.round(this.offsetX)}, ${Math.round(this.offsetY)})`, this.x + 10, this.y + 20)
 
     // Draw all buttons
     for (const button of this.buttons) {

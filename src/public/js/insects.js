@@ -5,10 +5,6 @@ import { Board } from './board.js'
 import { Constants } from './constants.js'
 
 export class Insect extends Hex {
-
-  /** @type {Hive} */
-  board
-
   /** @type {number} */
   col
 
@@ -34,11 +30,12 @@ export class Insect extends Hex {
   constructor(col, row, board, color, label) {
     const [x, y] = board.boardToCanvasCoords(col, row)
     super(x, y, board, color)
+
+    this.id = crypto.randomUUID()
     this.label = label
     this.col = col
     this.row = row
     this.deployed = false
-    this.board = board
   }
 
   draw(canvasX, canvasY) {
@@ -64,7 +61,7 @@ export class Insect extends Hex {
     this.board.ctx.closePath()
     this.board.ctx.fillStyle = this.color
 
-    if (this.board.availableMoves.some(([x, y]) => x === this.col && y === this.row)) {
+    if (this.board.availableMoves?.some(([x, y]) => x === this.col && y === this.row)) {
       this.board.ctx.fillStyle = Constants.AVAILABLE_MOVE_HEX_COLOR
     }
 
@@ -154,7 +151,7 @@ export class Insect extends Hex {
   hasNeighboors() {
     this.assertBoard()
 
-    return this.board.pieces
+    return this.board.insects
       .map((_p) => [_p.col, _p.row])
       .some((_pCoords) => Board.isNeighbor(this.col, this.row, ..._pCoords))
   }

@@ -16,6 +16,8 @@ export class Constants {
 
   static DEFAULT_HEX_COLOR = 'lightblue'
 
+  static DEFAULT_PIECE_COLOR = 'antiquewhite'
+
   static AXIAL_DIRECTIONS = [
     [0, -1],
     [1, -1],
