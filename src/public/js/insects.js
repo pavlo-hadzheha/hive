@@ -1,12 +1,10 @@
 import { Hex } from './hex.js'
-import { Game } from './game.js'
 import { Hive } from './hive.js'
 import { uniqBy } from './utils.js'
 import { Board } from './board.js'
+import { Constants } from './constants.js'
 
 export class Insect extends Hex {
-  static STACKED_X_OFFSET_MULTIPLIER = 2
-  static STACKED_Y_OFFSET_MULTIPLIER = -2
 
   /** @type {Hive} */
   board
@@ -51,15 +49,15 @@ export class Insect extends Hex {
 
     // Apply stack offset to the canvas coordinates
     this.board.ctx.moveTo(
-      this.x + Insect.STACKED_X_OFFSET_MULTIPLIER * this.stackIndex + this.size,
-      this.y + Insect.STACKED_Y_OFFSET_MULTIPLIER * this.stackIndex
+      this.x + Constants.STACKED_X_OFFSET_MULTIPLIER * this.stackIndex + this.size,
+      this.y + Constants.STACKED_Y_OFFSET_MULTIPLIER * this.stackIndex
     )
 
-    for (let i = 1; i < Game.HEX_SIDES; i++) {
-      let angle = Game.HEX_ANGLE * i
+    for (let i = 1; i < Constants.HEX_SIDES; i++) {
+      let angle = Constants.HEX_ANGLE * i
       this.board.ctx.lineTo(
-        this.x + Insect.STACKED_X_OFFSET_MULTIPLIER * this.stackIndex + this.size * Math.cos(angle),
-        this.y + Insect.STACKED_Y_OFFSET_MULTIPLIER * this.stackIndex + this.size * Math.sin(angle)
+        this.x + Constants.STACKED_X_OFFSET_MULTIPLIER * this.stackIndex + this.size * Math.cos(angle),
+        this.y + Constants.STACKED_Y_OFFSET_MULTIPLIER * this.stackIndex + this.size * Math.sin(angle)
       )
     }
 
@@ -67,7 +65,7 @@ export class Insect extends Hex {
     this.board.ctx.fillStyle = this.color
 
     if (this.board.availableMoves.some(([x, y]) => x === this.col && y === this.row)) {
-      this.board.ctx.fillStyle = Hive.AVAILABLE_MOVE_COLOR
+      this.board.ctx.fillStyle = Constants.AVAILABLE_MOVE_HEX_COLOR
     }
 
     this.board.ctx.fill()
@@ -79,8 +77,8 @@ export class Insect extends Hex {
     this.board.ctx.font = `${fs}px Arial`
     this.board.ctx.textAlign = 'center'
     this.board.ctx.fillStyle = this.color === 'black' ? 'white' : 'black'
-    const textX = this.x + Insect.STACKED_X_OFFSET_MULTIPLIER * this.stackIndex
-    const textY = this.y + Insect.STACKED_Y_OFFSET_MULTIPLIER * this.stackIndex
+    const textX = this.x + Constants.STACKED_X_OFFSET_MULTIPLIER * this.stackIndex
+    const textY = this.y + Constants.STACKED_Y_OFFSET_MULTIPLIER * this.stackIndex
     this.board.ctx.fillText(this.label, textX, textY + 4)
   }
 
@@ -222,7 +220,7 @@ export class Grasshooper extends Insect {
     const validMoves = []
     const [startQ, startR] = Hive.offsetToAxial(this.col, this.row)
 
-    for (const [dq, dr] of Hive.AXIAL_DIRECTIONS) {
+    for (const [dq, dr] of Constants.AXIAL_DIRECTIONS) {
       let q = startQ + dq
       let r = startR + dr
 

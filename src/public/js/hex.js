@@ -1,19 +1,16 @@
-import { Game } from './game.js'
-import { Hive } from './hive.js'
+import { Constants } from './constants.js'
 
 export class Hex {
-  static DEFAULT_COLOR = 'lightblue'
-
-  /** @type {Hive} */
+  /** @type {import('./hive').Hive} */
   board = null
 
   /**
    * @param {number} x
    * @param {number} y
-   * @param {Hive} board
+   * @param {import('./hive').Hive} board
    * @param {string?} color
    */
-  constructor(x, y, board, color = Hex.DEFAULT_COLOR) {
+  constructor(x, y, board, color = Constants.DEFAULT_HEX_COLOR) {
     this.id = crypto.randomUUID()
     this.color = color
     this.isDragging = false
@@ -21,7 +18,7 @@ export class Hex {
     this.setPosition(x, y)
     this.setBoard(board)
     this.assertBoard(this.board)
-    this.size = Game.HEX_SIZE
+    this.size = Constants.HEX_SIZE
   }
 
   setPosition(x, y) {
@@ -42,7 +39,7 @@ export class Hex {
   }
 
   /**
-   * @param {Hive} board - The board to draw on
+   * @param {import('./hive').Hive} board - The board to draw on
    * @param {number} canvasX - The x coordinate in canvas space
    * @param {number} canvasY - The y coordinate in canvas space
    * @returns {void}
@@ -53,8 +50,8 @@ export class Hex {
     // Apply stack offset to the canvas coordinates
     this.board.ctx.moveTo(this.x + this.size, this.y)
 
-    for (let i = 1; i < Game.HEX_SIDES; i++) {
-      let angle = Game.HEX_ANGLE * i
+    for (let i = 1; i < Constants.HEX_SIDES; i++) {
+      let angle = Constants.HEX_ANGLE * i
       this.board.ctx.lineTo(this.x + this.size * Math.cos(angle), this.y + this.size * Math.sin(angle))
     }
 
@@ -70,7 +67,8 @@ export class Hex {
     this.board.ctx.fillStyle = this.color === 'black' ? 'white' : 'black'
     const [col, row] = this.board.canvasToBoardCoords(this.x, this.y)
     this.board.ctx.fillText(`${col},${row}`, this.x, this.y + 5)
-    const [q, r] = Hive.offsetToAxial(col, row)
+
+    const [q, r] = this.board.constructor.offsetToAxial(col, row)
     this.board.ctx.fillText(`${q},${r}`, this.x, this.y - 5)
 
     this.board.ctx.strokeStyle = this.color === 'black' ? 'white' : 'black'

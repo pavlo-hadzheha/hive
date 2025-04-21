@@ -1,22 +1,15 @@
 import { Button } from './button.js'
 import { ControlPanel } from './control-panel.js'
-import { Hex } from './hex.js'
-import { Game } from './game.js'
 import { Insect } from './insects.js'
 import { groupBy, maxBy } from './utils.js'
 import { Board } from './board.js'
+import { Hex } from './hex.js'
+import { Constants } from './constants.js'
 
 // Canvas coordinates are the coordinates of the canvas (in px)
 // Board coordinates are the coordinates of the board (in discrete integer units)
 
 export class Hive extends Board {
-  // Static Properties
-  static ORIGIN_COLOR = 'orange'
-
-  static AVAILABLE_MOVE_COLOR = 'lightgreen'
-
-  static SELECTED_PIECE_COLOR = 'lightblue'
-
   /** @type {Insect?} */
   selectedPiece = null
 
@@ -35,19 +28,19 @@ export class Hive extends Board {
    * @param {number} [opts.width] Width of the board (defaults to 80% of canvas)
    * @param {number} [opts.height] Height of the board (defaults to canvas height)
    */
-  constructor(canvas, { width, insects } = {}) {
-    super(canvas, { width, insects })
+  constructor(canvas, opts) {
+    super(canvas, opts)
 
     this.selectedPiece = null
 
-    // Add center offset for panning/scrolling
-    this.offsetX = 0
-    this.offsetY = 0
-
-    this.zoom = 1
-
     // Initialize control panel
-    // this.controlPanel = new ControlPanel({ board: this, insects })
+    this.controlPanel = new ControlPanel(canvas, {
+      x: this.width,
+      y: 0,
+      width: this.canvas.width - this.width,
+      height: this.canvas.height,
+    })
+    this.controlPanel.init()
 
     // Initialize buttons array instead of single resetButton
     this.buttons = []
@@ -113,6 +106,35 @@ export class Hive extends Board {
     this.canvas.addEventListener('mouseup', (e) => this.onMouseUp(e))
 
     this.draw()
+  }
+
+  /**
+   * Override the drawGrid method to use parent implementation
+   * but add any additional functionality needed
+   */
+  drawGrid() {
+    super.drawGrid()
+
+    if (this.availableMoves.length > 0) {
+      const [[minVisibleX, minVisibleY], [maxVisibleX, maxVisibleY]] = this.getVisibleRange()
+
+      // Get visible moves
+      const visibleMoves = this.availableMoves.filter(([col, row]) => {
+        return col >= minVisibleX - 2 && col <= maxVisibleX + 2 && row >= minVisibleY - 2 && row <= maxVisibleY + 2
+      })
+
+      // Draw highlight for each available move
+      for (const [col, row] of visibleMoves) {
+        const [x, y] = this.boardToCanvasCoords(col, row)
+
+        if (this.isWithinBoard(x, y, this.hexSize)) {
+          const hex = new Hex(x, y, this)
+          hex.setSize(this.hexSize)
+          hex.setColor(Constants.AVAILABLE_MOVE_HEX_COLOR)
+          hex.draw()
+        }
+      }
+    }
   }
 
   destroy() {
@@ -357,73 +379,6 @@ export class Hive extends Board {
     this.draw()
   }
 
-  drawGrid() {
-    // Calculate the visible range in board coordinates
-    const [minVisibleX, minVisibleY] = this.canvasToBoardCoords(this.x, this.y)
-    const [maxVisibleX, maxVisibleY] = this.canvasToBoardCoords(this.x + this.width, this.y + this.height)
-
-    // Round to integers and add padding
-    const startX = minVisibleX - 2
-    const endX = maxVisibleX + 2
-    const startY = minVisibleY - 2
-    const endY = maxVisibleY + 2
-
-    // Draw the hexagons based on visible range
-    for (let col = startX; col <= endX; col++) {
-      for (let row = startY; row <= endY; row++) {
-        const [x, y] = this.boardToCanvasCoords(col, row)
-
-        // Check if the hex is within the board boundaries (with padding)
-        if (this.isWithinBoard(x, y, this.hexSize)) {
-          const hex = new Hex(x, y, this)
-          hex.setSize(this.hexSize)
-
-          // Highlight the origin (0,0) hex differently
-          if (col === 0 && row === 0) {
-            hex.setColor(Hive.ORIGIN_COLOR)
-          }
-          // Highlight available moves
-          else if (this.availableMoves.some(([ax, ay]) => ax === col && ay === row)) {
-            hex.setColor(Hive.AVAILABLE_MOVE_COLOR)
-          } else {
-            // Alternating colors for better grid visibility
-            const color = (col + row) & 1 ? Hex.DEFAULT_COLOR : '#c3e6ff'
-            hex.setColor(color)
-          }
-
-          this.ctx.beginPath()
-          this.ctx.arc(x, y, 3, 0, Math.PI * 2)
-          this.ctx.fillStyle = 'blue'
-          this.ctx.fill()
-          this.ctx.closePath()
-
-          hex.draw()
-        }
-      }
-    }
-
-    // Draw axes lines through center
-    const [originX, originY] = this.boardToCanvasCoords(0, 0)
-
-    // X-axis
-    this.ctx.beginPath()
-    this.ctx.strokeStyle = 'rgba(255, 0, 0, 0.3)'
-    this.ctx.lineWidth = 1
-    this.ctx.moveTo(this.x, originY)
-    this.ctx.lineTo(this.x + this.width, originY)
-    this.ctx.stroke()
-
-    // Y-axis
-    this.ctx.beginPath()
-    this.ctx.strokeStyle = 'rgba(0, 0, 255, 0.3)'
-    this.ctx.moveTo(originX, this.y)
-    this.ctx.lineTo(originX, this.y + this.height)
-    this.ctx.stroke()
-
-    // Reset line width
-    this.ctx.lineWidth = 1
-  }
-
   /**
    * @description Draws the board and the pieces on it
    */
@@ -512,6 +467,6 @@ export class Hive extends Board {
       }
     }
 
-    // this.controlPanel.draw()
+    this.controlPanel.draw()
   }
 }

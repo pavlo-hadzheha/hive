@@ -1,20 +1,17 @@
-export class ControlPanel {
+import { Board } from './board.js'
+
+export class ControlPanel extends Board {
   /** @type {import('./hive').Hive} */
   board
 
-  constructor({ board, insects } = {}) {
-    this.board = board
-    this.startX = this.board.width + 1
-    this.startY = 0
-    this.height = this.board.canvas.height
-    this.width = this.board.canvas.width - this.board.width
+  constructor(...args) {
+    super(...args)
     this.init()
   }
 
   init() {
-    this.board.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e))
-
-    this.draw()
+    super.init()
+    this.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e))
   }
 
   // Event Handlers
@@ -44,7 +41,6 @@ export class ControlPanel {
       this.setBoardCursor(canvasX, canvasY)
       this.draw()
     }
-
   }
 
   isWithinControlPanel(_canvasX, _canvasY, padding = 0) {
@@ -57,7 +53,8 @@ export class ControlPanel {
   }
 
   draw() {
-    const { ctx } = this.board
+    super.drawGrid()
+    const { ctx } = this
     ctx.beginPath()
     ctx.rect(this.startX, this.startY, this.width, this.height)
     ctx.fillStyle = 'antiquewhite'

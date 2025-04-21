@@ -1,42 +1,7 @@
+import { Constants } from './constants.js'
+import { Hex } from './hex.js'
+
 export class Board {
-  static HEX_SIZE = 40
-
-  static AXIAL_DIRECTIONS = [
-    [0, -1],
-    [1, -1],
-    [1, 0],
-    [0, 1],
-    [-1, 1],
-    [-1, 0],
-  ]
-
-  static ADJACENT_AXIAL_DIRECTIONS = {
-    '0,-1': [
-      [-1, 0],
-      [1, -1],
-    ],
-    '1,-1': [
-      [0, -1],
-      [1, 0],
-    ],
-    '1,0': [
-      [1, -1],
-      [0, 1],
-    ],
-    '0,1': [
-      [1, 0],
-      [-1, 1],
-    ],
-    '-1,1': [
-      [0, 1],
-      [-1, 0],
-    ],
-    '-1,0': [
-      [0, -1],
-      [-1, 1],
-    ],
-  }
-
   // Instance Properties
   /** @type {HTMLCanvasElement} */
   canvas
@@ -67,9 +32,22 @@ export class Board {
    *
    * @param {boolean} [opts.scrollable=false] Whether the board is scrollable
    */
-  constructor(canvas, opts = {}) {
-    const { width, height, x, y, origin, xaxis, yaxis, zoom, scrollable } = opts
-
+  constructor(
+    canvas,
+    {
+      width,
+      height,
+      x = 0,
+      y = 0,
+      origin,
+      xaxis,
+      yaxis,
+      xaxisColor = 'rgba(255, 0, 0, 0.3)',
+      yaxisColor = 'rgba(0, 0, 255, 0.3)',
+      zoom = 1,
+      scrollable,
+    } = {}
+  ) {
     this.canvas = canvas
     this.ctx = this.canvas.getContext('2d', { alpha: false })
 
@@ -77,15 +55,17 @@ export class Board {
     this.origin = origin || false
     this.xaxis = xaxis || false
     this.yaxis = yaxis || false
+    this.xaxisColor = xaxisColor
+    this.yaxisColor = yaxisColor
 
     this.scrollable = scrollable || false
     this.offsetX = 0
     this.offsetY = 0
-    this.zoom = zoom || 1
+    this.zoom = zoom
 
     // Set board rectangle properties
-    this.x = x || 0
-    this.y = y || 0
+    this.x = x
+    this.y = y
     this.width = width || this.canvas.width
     this.height = height || this.canvas.height
 
@@ -101,11 +81,14 @@ export class Board {
   }
 
   get hexSize() {
-    return Board.HEX_SIZE * this.zoom
+    return Constants.HEX_SIZE * this.zoom
   }
 
   init() {
-    this.canvas.addEventListener('wheel', (e) => this.onWheel(e))
+    if (this.scrollable) {
+      this.canvas.addEventListener('wheel', (e) => this.onWheel(e))
+    }
+
     this.draw()
   }
 
@@ -190,6 +173,15 @@ export class Board {
     return [col, row]
   }
 
+  getVisibleRange(offset = 0) {
+    const [minVisibleX, minVisibleY] = this.canvasToBoardCoords(this.x, this.y)
+    const [maxVisibleX, maxVisibleY] = this.canvasToBoardCoords(this.x + this.width, this.y + this.height)
+    return [
+      [minVisibleX - offset, minVisibleY - offset],
+      [maxVisibleX + offset, maxVisibleY + offset],
+    ]
+  }
+
   /**
    * Converts offset coordinates (cellX, cellY) to axial coordinates (q, r) using odd-q system
    * @param {number} col - The column in offset coordinates (x-coordinate)
@@ -222,13 +214,13 @@ export class Board {
    * @returns {boolean}
    */
   static isNeighbor(cellX1, cellY1, cellX2, cellY2) {
-    const [q1, r1] = this.offsetToAxial(cellX1, cellY1)
-    const [q2, r2] = this.offsetToAxial(cellX2, cellY2)
+    const [q1, r1] = Board.offsetToAxial(cellX1, cellY1)
+    const [q2, r2] = Board.offsetToAxial(cellX2, cellY2)
 
     const dq = q2 - q1
     const dr = r2 - r1
 
-    return Board.AXIAL_DIRECTIONS.some(([dx, dy]) => dq === dx && dr === dy)
+    return Constants.AXIAL_DIRECTIONS.some(([dx, dy]) => dq === dx && dr === dy)
   }
 
   // Utility Instance Methods
@@ -240,9 +232,9 @@ export class Board {
    */
   static getNeighborPositions(col, row) {
     const neighbors = []
-    const [q, r] = this.offsetToAxial(col, row)
+    const [q, r] = Board.offsetToAxial(col, row)
 
-    Board.AXIAL_DIRECTIONS.forEach(([dx, dy]) => {
+    Constants.AXIAL_DIRECTIONS.forEach(([dx, dy]) => {
       neighbors.push([q + dx, r + dy])
     })
 
@@ -264,49 +256,38 @@ export class Board {
     const dr = r2 - r1
 
     if (axial) {
-      return Board.ADJACENT_AXIAL_DIRECTIONS[`${dq},${dr}`]
+      return Constants.ADJACENT_AXIAL_DIRECTIONS[`${dq},${dr}`]
     }
 
-    return Board.ADJACENT_AXIAL_DIRECTIONS[`${dq},${dr}`]
-      .map(([dx, dy]) => Board.axialToOffset(dx, dy))
+    return Constants.ADJACENT_AXIAL_DIRECTIONS[`${dq},${dr}`].map(([dx, dy]) => Board.axialToOffset(dx, dy))
   }
 
   drawGrid() {
-    // Calculate the visible range in board coordinates
-    const [minVisibleX, minVisibleY] = this.canvasToBoardCoords(this.x, this.y)
-    const [maxVisibleX, maxVisibleY] = this.canvasToBoardCoords(this.x + this.width, this.y + this.height)
-
-    // Round to integers and add padding
-    const startX = Math.floor(minVisibleX) - 2
-    const endX = Math.ceil(maxVisibleX) + 2
-    const startY = Math.floor(minVisibleY) - 2
-    const endY = Math.ceil(maxVisibleY) + 2
+    const [[startCol, startRow], [endCol, endRow]] = this.getVisibleRange(2)
 
     // Draw the hexagons based on visible range
-    for (let x = startX; x <= endX; x++) {
-      for (let y = startY; y <= endY; y++) {
-        const [hexX, hexY] = this.boardToCanvasCoords(x, y)
+    for (let col = startCol; col <= endCol; col++) {
+      for (let row = startRow; row <= endRow; row++) {
+        const [x, y] = this.boardToCanvasCoords(col, row)
 
         // Check if the hex is within the board boundaries (with padding)
-        if (this.isWithinBoard(hexX, hexY, this.hexSize)) {
-          const hex = new Hex(hexY, hexY, this)
+        if (this.isWithinBoard(x, y, this.hexSize)) {
+          const hex = new Hex(x, y, this)
           hex.setSize(this.hexSize)
 
           // Highlight the origin (0,0) hex differently
-          if (x === 0 && y === 0) {
-            hex.setColor(Hive.ORIGIN_COLOR)
-          }
-          // Highlight available moves
-          else if (this.availableMoves.some(([ax, ay]) => ax === x && ay === y)) {
-            hex.setColor(Hive.AVAILABLE_MOVE_COLOR)
+          if (this.origin && col === 0 && row === 0) {
+            hex.setColor(Constants.ORIGIN_HEX_COLOR)
           } else {
             // Alternating colors for better grid visibility
-            const color = (x + y) % 2 === 0 ? Hex.DEFAULT_COLOR : '#c3e6ff'
+            const color = (col + row) % 2 === 0 
+              ? Constants.DEFAULT_HEX_COLOR 
+              : Constants.DEFAULT_HEX_STRIPE_COLOR
             hex.setColor(color)
           }
 
           this.ctx.beginPath()
-          this.ctx.arc(hexX, hexY, 3, 0, Math.PI * 2)
+          this.ctx.arc(x, y, 3, 0, Math.PI * 2)
           this.ctx.fillStyle = 'blue'
           this.ctx.fill()
           this.ctx.closePath()
@@ -320,19 +301,23 @@ export class Board {
     const [originX, originY] = this.boardToCanvasCoords(0, 0)
 
     // X-axis
-    this.ctx.beginPath()
-    this.ctx.strokeStyle = 'rgba(255, 0, 0, 0.3)'
-    this.ctx.lineWidth = 1
-    this.ctx.moveTo(this.boardX, originY)
-    this.ctx.lineTo(this.boardX + this.width, originY)
-    this.ctx.stroke()
+    if (this.xaxis) {
+      this.ctx.beginPath()
+      this.ctx.strokeStyle = this.xaxisColor
+      this.ctx.lineWidth = 1
+      this.ctx.moveTo(this.boardX, originY)
+      this.ctx.lineTo(this.boardX + this.width, originY)
+      this.ctx.stroke()
+    }
 
     // Y-axis
-    this.ctx.beginPath()
-    this.ctx.strokeStyle = 'rgba(0, 0, 255, 0.3)'
-    this.ctx.moveTo(originX, this.y)
-    this.ctx.lineTo(originX, this.x + this.height)
-    this.ctx.stroke()
+    if (this.yaxis) {
+      this.ctx.beginPath()
+      this.ctx.strokeStyle = this.yaxisColor
+      this.ctx.moveTo(originX, this.y)
+      this.ctx.lineTo(originX, this.x + this.height)
+      this.ctx.stroke()
+    }
 
     // Reset line width
     this.ctx.lineWidth = 1
