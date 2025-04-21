@@ -30,7 +30,11 @@ export class Board {
    * @param {number} [opts.width] Width of the board (defaults to 80% of canvas)
    * @param {number} [opts.height] Height of the board (defaults to canvas height)
    *
-   * @param {boolean} [opts.scrollable=false] Whether the board is scrollable
+   * @param {boolean|string} [opts.scrollable=false] Whether the board is scrollable. Can be:
+   *   - true: scrollable in both directions
+   *   - false: not scrollable
+   *   - 'vertical': only scrollable vertically
+   *   - 'horizontal': only scrollable horizontally
    */
   constructor(
     canvas,
@@ -58,6 +62,7 @@ export class Board {
     this.xaxisColor = xaxisColor
     this.yaxisColor = yaxisColor
 
+    // Handle scrollable options
     this.scrollable = scrollable || false
     this.offsetX = 0
     this.offsetY = 0
@@ -104,16 +109,23 @@ export class Board {
     // Adjust scroll sensitivity (lower value = faster scrolling)
     const sensitivity = 1
 
-    // Use deltaX for horizontal scrolling
-    this.offsetX -= event.deltaX / sensitivity
+    // Handle horizontal scrolling based on scrollable option
+    if (this.scrollable === true || this.scrollable === 'horizontal') {
+      this.offsetX -= event.deltaX / sensitivity
+      
+      // Optional: Add limits to prevent scrolling too far horizontally
+      const maxHorizontalOffset = this.hexSize * 15 // Adjust as needed
+      this.offsetX = Math.max(-maxHorizontalOffset, Math.min(maxHorizontalOffset, this.offsetX))
+    }
 
-    // Use deltaY for vertical scrolling
-    this.offsetY -= event.deltaY / sensitivity
-
-    // Optional: Add limits to prevent scrolling too far
-    const maxOffset = this.hexSize * 15 // Adjust as needed
-    this.offsetX = Math.max(-maxOffset, Math.min(maxOffset, this.offsetX))
-    this.offsetY = Math.max(-maxOffset, Math.min(maxOffset, this.offsetY))
+    // Handle vertical scrolling based on scrollable option
+    if (this.scrollable === true || this.scrollable === 'vertical') {
+      this.offsetY -= event.deltaY / sensitivity
+      
+      // Optional: Add limits to prevent scrolling too far vertically
+      const maxVerticalOffset = this.hexSize * 15 // Adjust as needed
+      this.offsetY = Math.max(-maxVerticalOffset, Math.min(maxVerticalOffset, this.offsetY))
+    }
 
     this.setBoardCursor(event.offsetX, event.offsetY)
 
@@ -263,6 +275,7 @@ export class Board {
   }
 
   drawGrid() {
+    // Calculate the visible range in board coordinates
     const [[startCol, startRow], [endCol, endRow]] = this.getVisibleRange(2)
 
     // Draw the hexagons based on visible range
@@ -278,11 +291,10 @@ export class Board {
           // Highlight the origin (0,0) hex differently
           if (this.origin && col === 0 && row === 0) {
             hex.setColor(Constants.ORIGIN_HEX_COLOR)
-          } else {
+          }
+          else {
             // Alternating colors for better grid visibility
-            const color = (col + row) % 2 === 0 
-              ? Constants.DEFAULT_HEX_COLOR 
-              : Constants.DEFAULT_HEX_STRIPE_COLOR
+            const color = (col + row) % 2 === 0 ? Constants.DEFAULT_HEX_COLOR : '#c3e6ff'
             hex.setColor(color)
           }
 

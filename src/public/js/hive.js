@@ -39,8 +39,9 @@ export class Hive extends Board {
       y: 0,
       width: this.canvas.width - this.width,
       height: this.canvas.height,
+      scrollable: 'vertical',
+      hive: this, // Pass reference to this Hive instance
     })
-    this.controlPanel.init()
 
     // Initialize buttons array instead of single resetButton
     this.buttons = []
@@ -105,6 +106,8 @@ export class Hive extends Board {
 
     this.canvas.addEventListener('mouseup', (e) => this.onMouseUp(e))
 
+    this.controlPanel.init()
+
     this.draw()
   }
 
@@ -113,14 +116,26 @@ export class Hive extends Board {
    * but add any additional functionality needed
    */
   drawGrid() {
+    // Remember current availableMoves
+    const currentAvailableMoves = this.availableMoves
+
+    // Temporarily clear availableMoves so parent doesn't use it
+    this.availableMoves = []
+
+    // Call the parent drawGrid method
     super.drawGrid()
 
+    // Restore availableMoves
+    this.availableMoves = currentAvailableMoves
+
+    // Now handle highlighting available moves
     if (this.availableMoves.length > 0) {
-      const [[minVisibleX, minVisibleY], [maxVisibleX, maxVisibleY]] = this.getVisibleRange()
+      // Calculate the visible range in board coordinates
+      const [[minVisibleX, minVisibleY], [maxVisibleX, maxVisibleY]] = this.getVisibleRange(2)
 
       // Get visible moves
       const visibleMoves = this.availableMoves.filter(([col, row]) => {
-        return col >= minVisibleX - 2 && col <= maxVisibleX + 2 && row >= minVisibleY - 2 && row <= maxVisibleY + 2
+        return col >= minVisibleX && col <= maxVisibleX && row >= minVisibleY && row <= maxVisibleY
       })
 
       // Draw highlight for each available move
