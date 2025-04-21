@@ -142,14 +142,29 @@ export class Hive extends Board {
       })
 
       // Draw highlight for each available move
-      for (const [col, row] of visibleMoves) {
+      for (let i = 0; i < visibleMoves.length; i++) {
+        const [col, row] = visibleMoves[i]
         const [x, y] = this.boardToCanvasCoords(col, row)
 
         if (this.isWithinBoard(x, y, this.hexSize)) {
+          // Draw highlight hexagon
           const hex = new Hex(x, y, this)
           hex.setSize(this.hexSize)
-          hex.setColor(Constants.AVAILABLE_MOVE_HEX_COLOR)
+
+          // First position is the one under cursor, highlight it differently
+          const isHovered = i === 0 && this.selectedPiece && this.selectedPiece.fromControlPanel
+
+          hex.setColor(isHovered ? 'rgba(0, 180, 0, 0.7)' : Constants.AVAILABLE_MOVE_HEX_COLOR)
           hex.draw()
+
+          // Add a small indicator dot in the center for hovered positions
+          if (isHovered) {
+            this.ctx.beginPath()
+            this.ctx.arc(x, y, 5, 0, Math.PI * 2)
+            this.ctx.fillStyle = 'darkgreen'
+            this.ctx.fill()
+            this.ctx.closePath()
+          }
         }
       }
     }
@@ -202,6 +217,8 @@ export class Hive extends Board {
       this.selectedPiece.y = canvasY
 
       this.selectedPiece.lastTouched = Date.now()
+
+      // Initialize available moves for the selected piece
       this.availableMoves = this.selectedPiece.getAvailableMoves(this)
       this.draw()
     }
@@ -232,6 +249,16 @@ export class Hive extends Board {
     if (this.selectedPiece) {
       // Update canvas position for dragging
       this.selectedPiece.setPosition(canvasX, canvasY)
+
+      // Calculate and show available moves
+      if (this.selectedPiece.deployed) {
+        // This is an existing piece - calculate valid moves based on game rules
+        this.availableMoves = this.selectedPiece.getAvailableMoves(this)
+      } else {
+        // This is a new piece being placed - use centralized method
+        this.availableMoves = this.getAvailablePlacementPositions(canvasX, canvasY)
+      }
+
       this.draw()
     }
   }
@@ -256,41 +283,56 @@ export class Hive extends Board {
     }
 
     if (this.selectedPiece) {
-      // Update canvas position
-      this.selectedPiece.x = canvasX
-      this.selectedPiece.y = canvasY
-
-      // Calculate cell coordinates
-      const dropCellCoordinates = this.canvasToBoardCoords(canvasX, canvasY)
-
+      // Calculate cell coordinates for the drop location
+      const [dropCol, dropRow] = this.canvasToBoardCoords(canvasX, canvasY)
       const prevCoordinates = [this.selectedPiece.col, this.selectedPiece.row]
 
-      this.selectedPiece.setCell(...dropCellCoordinates)
+      // Check if placement is valid
+      let isValidPlacement = false
 
-      if (!this.availableMoves.some(([ax, ay]) => ax === dropCellCoordinates[0] && ay === dropCellCoordinates[1])) {
-        this.selectedPiece.setCell(...prevCoordinates)
+      if (this.selectedPiece.fromControlPanel || !this.selectedPiece.deployed) {
+        // For new pieces, check against available placement positions
+        isValidPlacement = this.availableMoves.some(([col, row]) => col === dropCol && row === dropRow)
       } else {
-        const stackSize = this.insects.filter(
-          (p) => dropCellCoordinates[0] === p.col && dropCellCoordinates[1] === p.row
-        ).length
-
-        this.selectedPiece.setStackIndex(stackSize)
+        // For existing pieces, check against available moves for that piece
+        isValidPlacement = this.availableMoves.some(([col, row]) => col === dropCol && row === dropRow)
       }
 
-      this.insects.push(this.selectedPiece)
-      this.selectedPiece = null
-      this.availableMoves = []
+      if (isValidPlacement && !this.isOccupied(dropCol, dropRow)) {
+        // Valid placement - place the insect
+        this.selectedPiece.setCell(dropCol, dropRow)
 
-      this.insects = this.insects.sort((a, b) => {
-        if (a.stackIndex !== b.stackIndex) {
-          return a.stackIndex - b.stackIndex
+        if (this.selectedPiece.fromControlPanel) {
+          // Mark new pieces as deployed
+          this.selectedPiece.deployed = true
+          this.selectedPiece.fromControlPanel = false
         }
-        return b.lastTouched - a.lastTouched
-      })
-      this.insects = this.insects.sort((a, b) => a.stackIndex - b.stackIndex)
+
+        // Add the piece to the board
+        this.insects.push(this.selectedPiece)
+        this.selectedPiece = null
+
+        // Sort insects by stack index and last touched time
+        this.insects = this.insects.sort((a, b) => {
+          return a.stackIndex !== b.stackIndex ? a.stackIndex - b.stackIndex : b.lastTouched - a.lastTouched
+        })
+      } else {
+        // Invalid placement - return piece to original position or discard it
+        if (!this.selectedPiece.fromControlPanel && this.selectedPiece.deployed) {
+          // Return existing pieces to their original position
+          this.selectedPiece.setCell(...prevCoordinates)
+          this.insects.push(this.selectedPiece)
+        }
+
+        // Clear the selected piece reference
+        this.selectedPiece = null
+      }
+
+      this.setBoardCursor(canvasX, canvasY)
     }
 
-    this.setBoardCursor(canvasX, canvasY)
+    // Reset available moves on mouse up
+    this.availableMoves = []
     this.draw()
   }
 
@@ -397,13 +439,6 @@ export class Hive extends Board {
       }
     })
 
-    // Draw the selected piece if there is one
-    if (this.selectedPiece) {
-      // Use stored canvas position for dragging
-      this.selectedPiece.setSize(this.hexSize)
-      this.selectedPiece.draw()
-    }
-
     // Draw board border
     this.ctx.beginPath()
     this.ctx.rect(this.x, this.y, this.width, this.height)
@@ -448,5 +483,79 @@ export class Hive extends Board {
     }
 
     this.controlPanel.draw()
+
+    // Draw the selected piece if there is one
+    if (this.selectedPiece) {
+      // Use stored canvas position for dragging
+      this.selectedPiece.setSize(this.hexSize)
+      this.selectedPiece.draw()
+    }
+  }
+
+  /**
+   * Handles an insect that was dragged from the control panel
+   * @param {Insect} insect The insect that was dragged from the control panel
+   * @param {number} canvasX The x-coordinate where the insect was dropped
+   * @param {number} canvasY The y-coordinate where the insect was dropped
+   * @returns {boolean} Whether the insect was successfully placed
+   */
+  handleInsectFromControlPanel(insect, canvasX, canvasY) {
+    const [dropCol, dropRow] = this.canvasToBoardCoords(canvasX, canvasY)
+
+    // Get valid placement positions
+    const validPositions = this.getAvailablePlacementPositions()
+
+    // Check if the drop position is valid (unoccupied and follows game rules)
+    const isValid = validPositions.some(([col, row]) => col === dropCol && row === dropRow)
+
+    if (!isValid) {
+      // Invalid placement - position is either occupied or not adjacent to existing insects
+      return false
+    }
+
+    // Setup for placement
+    this.selectedPiece = insect
+    this.selectedPiece.isDragging = true
+    this.selectedPiece.fromControlPanel = true
+    this.selectedPiece.setPosition(canvasX, canvasY)
+
+    // Make available positions visible
+    this.availableMoves = validPositions
+
+    // Process the drop using the existing mouseUp handler
+    this.onMouseUp({ offsetX: canvasX, offsetY: canvasY })
+    return true
+  }
+
+  /**
+   * Calculates available positions for placing new insects
+   * @param {number} [canvasX] Optional canvas X coordinate for first insect placement
+   * @param {number} [canvasY] Optional canvas Y coordinate for first insect placement
+   * @returns {Array<[number, number]>} Array of available board positions
+   */
+  getAvailablePlacementPositions(canvasX, canvasY) {
+    // First insect can be placed at origin
+    if (this.insects.length === 0) {
+      return [[0, 0]]
+    }
+
+    // For subsequent insects, find all unoccupied positions adjacent to existing insects
+    const adjacentCells = new Set()
+
+    // Get all neighbors of all existing insects
+    for (const piece of this.insects) {
+      const neighbors = Board.getNeighborPositions(piece.col, piece.row)
+      for (const [col, row] of neighbors) {
+        // Only add unoccupied positions
+        if (!this.isOccupied(col, row)) {
+          adjacentCells.add(`${col},${row}`)
+        }
+      }
+    }
+
+    // Convert Set of string coordinates to array of coordinate pairs
+    return Array.from(adjacentCells).map((coord) => {
+      return coord.split(',').map(Number)
+    })
   }
 }

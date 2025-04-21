@@ -68,9 +68,9 @@ const game = new Game(hive, players)
 
 // Player 1
 
-startingPieces.forEach((Piece, index) => {
-  game.hive.addPiece(new Piece(-5 + (index & 1), -6 + Math.ceil(index / 2), game.hive, 'antiquewhite'))
-})
+// startingPieces.forEach((Piece, index) => {
+//   game.hive.addPiece(new Piece(-5 + (index & 1), -6 + Math.ceil(index / 2), game.hive, 'antiquewhite'))
+// })
 
 // game.board.addPiece(new Ant(12, 3, "antiquewhite"));
 // game.board.addPiece(new Ant(12, 4, "antiquewhite"));

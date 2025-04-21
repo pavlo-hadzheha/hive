@@ -18,7 +18,10 @@ export class Insect extends Hex {
   stackIndex = 0
 
   /** @type {boolean} */
-  deployed
+  deployed = false
+
+  /** @type {boolean} */
+  fromControlPanel = false
 
   /**
    * @param {number} col
@@ -31,11 +34,13 @@ export class Insect extends Hex {
     const [x, y] = board.boardToCanvasCoords(col, row)
     super(x, y, board, color)
 
+    // Explicitly set board since it might get overwritten by class field initialization
+    this.board = board
+
     this.id = crypto.randomUUID()
     this.label = label
     this.col = col
     this.row = row
-    this.deployed = false
   }
 
   draw(canvasX, canvasY) {
@@ -82,6 +87,7 @@ export class Insect extends Hex {
   setCell(col, row) {
     this.col = col
     this.row = row
+    this.deployed = true
 
     const [x, y] = this.board.boardToCanvasCoords(col, row)
     this.setPosition(x, y)
@@ -325,6 +331,8 @@ export class Mosquito extends Insect {
 
     for (const neighbor of neighborInsects) {
       const neighborClass = neighbor.constructor
+
+      if (neighborClass.name === 'Mosquito') continue
 
       if (!processedClasses.has(neighborClass.name)) {
         processedClasses.add(neighborClass.name)
