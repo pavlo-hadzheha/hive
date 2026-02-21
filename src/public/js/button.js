@@ -1,4 +1,6 @@
-export class Button {
+import { EventEmitter } from './event-emitter.js'
+
+export class Button extends EventEmitter {
   /**
    * Creates a new button
    * @param {number} x - X coordinate of the button (top-left corner)
@@ -9,6 +11,7 @@ export class Button {
    * @param {Function} action - Callback function to execute when button is clicked
    */
   constructor(x, y, width, height, text, action) {
+    super()
     this.x = x
     this.y = y
     this.width = width

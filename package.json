@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "npx nodemon nodemon.json"
-  },
+},
   "author": "",
   "license": "ISC",
   "description": "",

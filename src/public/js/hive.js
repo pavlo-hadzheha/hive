@@ -2,9 +2,13 @@ import { Button } from './button.js'
 import { ControlPanel } from './control-panel.js'
 import { Insect } from './insects.js'
 import { groupBy, maxBy } from './utils.js'
-import { Board } from './board.js'
+import { Board, BoardEvents } from './board.js'
 import { Hex } from './hex.js'
 import { Constants } from './constants.js'
+
+export class HiveEvents {
+
+}
 
 // Canvas coordinates are the coordinates of the canvas (in px)
 // Board coordinates are the coordinates of the board (in discrete integer units)
@@ -27,7 +31,7 @@ export class Hive extends Board {
    * @param {number} [opts.y=0] Y coordinate of top-left corner
    * @param {number} [opts.width] Width of the board (defaults to 80% of canvas)
    * @param {number} [opts.height] Height of the board (defaults to canvas height)
-   * @param {import('./insects').Insect[]} [opts.insects] Array of insects to display on the control panel
+   * @param {Insect[]} [opts.insects] Array of insects to display on the control panel
    *
    */
   constructor(canvas, opts) {
@@ -101,15 +105,163 @@ export class Hive extends Board {
    * @description Initializes the board and sets up event listeners
    */
   init() {
-    super.init()
+    // Register canvas events once — Hive is the single source of events
+    this.canvas.addEventListener('wheel', (e) => { e.preventDefault(); this.publish(BoardEvents.WHEEL, e) })
+    this.canvas.addEventListener('mousedown', (e) => this.publish(BoardEvents.MOUSEDOWN, e))
+    this.canvas.addEventListener('mousemove', (e) => this.publish(BoardEvents.MOUSEMOVE, e))
+    this.canvas.addEventListener('mouseup', (e) => this.publish(BoardEvents.MOUSEUP, e))
+    this.canvas.addEventListener('mouseleave', (e) => this.publish(BoardEvents.MOUSELEAVE, e))
+    this.canvas.addEventListener('mouseenter', (e) => this.publish(BoardEvents.MOUSEENTER, e))
+    this.canvas.addEventListener('click', (e) => this.publish(BoardEvents.CLICK, e))
+    this.canvas.addEventListener('dblclick', (e) => this.publish(BoardEvents.DBLCLICK, e))
+    this.canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); this.publish(BoardEvents.CONTEXTMENU, e) })
 
-    this.canvas.addEventListener('mousedown', (e) => this.onMouseDown(e))
+    // Scroll/zoom handling
+    this.subscribe(BoardEvents.WHEEL, (event) => {
+      if (!this.isWithinBoard(event.offsetX, event.offsetY)) return
 
-    this.canvas.addEventListener('mousemove', (e) => this.onMouseMove(e))
+      const sensitivity = Constants.WHEEL_SENSITIVITY
 
-    this.canvas.addEventListener('mouseup', (e) => this.onMouseUp(e))
+      if (this.scrollable === true || this.scrollable === 'horizontal') {
+        this.offsetX -= event.deltaX / sensitivity
+        const maxHorizontalOffset = this.hexSize * 15
+        this.offsetX = Math.max(-maxHorizontalOffset, Math.min(maxHorizontalOffset, this.offsetX))
+      }
 
-    this.controlPanel.init()
+      if (this.scrollable === true || this.scrollable === 'vertical') {
+        this.offsetY -= event.deltaY / sensitivity
+        const maxVerticalOffset = this.hexSize * 15
+        this.offsetY = Math.max(-maxVerticalOffset, Math.min(maxVerticalOffset, this.offsetY))
+      }
+
+      this.setBoardCursor(event.offsetX, event.offsetY)
+      this.requestDraw()
+    })
+
+    this.subscribe(BoardEvents.MOUSEDOWN, (event) => {
+      const canvasX = event.offsetX
+      const canvasY = event.offsetY
+
+      // Check if any button was clicked
+      for (const button of this.buttons) {
+        if (button.isPointInside(canvasX, canvasY)) {
+          button.action()
+          return
+        }
+      }
+
+      // Check if click is within board boundaries
+      if (!this.isWithinBoard(canvasX, canvasY, this.hexSize)) {
+        return
+      }
+
+      const selectedPieceIndex = this.insects.findLastIndex((p) => {
+        return this.isPieceUnderCursor(p.col, p.row, canvasX, canvasY)
+      })
+
+      if (selectedPieceIndex !== -1) {
+        ;[this.selectedPiece] = this.insects.splice(selectedPieceIndex, 1)
+        this.selectedPiece.isDragging = true
+
+        // Store the canvas position for dragging
+        this.selectedPiece.x = canvasX
+        this.selectedPiece.y = canvasY
+
+        this.selectedPiece.lastTouched = Date.now()
+
+        // Initialize available moves for the selected piece
+        this.availableMoves = this.selectedPiece.getAvailableMoves(this)
+        this.requestDraw()
+      }
+      this.setBoardCursor(canvasX, canvasY)
+    })
+
+    this.subscribe(BoardEvents.MOUSEMOVE, (event) => {
+      const canvasX = event.offsetX
+      const canvasY = event.offsetY
+
+      // Update button hover states
+      let buttonStateChanged = false
+      for (const button of this.buttons) {
+        const wasHovered = button.isHovered
+        button.isHovered = button.isPointInside(canvasX, canvasY)
+        if (wasHovered !== button.isHovered) {
+          buttonStateChanged = true
+        }
+      }
+
+      if (buttonStateChanged) {
+        this.requestDraw()
+      }
+
+      this.setBoardCursor(canvasX, canvasY)
+
+      if (this.selectedPiece) {
+        this.selectedPiece.setPosition(canvasX, canvasY)
+
+        if (this.selectedPiece.deployed) {
+          this.availableMoves = this.selectedPiece.getAvailableMoves(this)
+        } else {
+          this.availableMoves = this.getAvailablePlacementPositions()
+        }
+
+        this.requestDraw()
+      }
+    })
+
+    this.subscribe(BoardEvents.MOUSEUP, (event) => {
+      const canvasX = event.offsetX
+      const canvasY = event.offsetY
+
+      // Handle button release if needed
+      for (const button of this.buttons) {
+        if (button.isPressed) {
+          button.isPressed = false
+          if (button.isPointInside(canvasX, canvasY)) {
+            button.action()
+          }
+          this.requestDraw()
+          return
+        }
+      }
+
+      if (this.selectedPiece) {
+        const [dropCol, dropRow] = this.canvasToBoardCoords(canvasX, canvasY)
+        const prevCoordinates = [this.selectedPiece.col, this.selectedPiece.row]
+        const isValidPlacement = this.availableMoves.some(([col, row]) => col === dropCol && row === dropRow)
+
+        if (isValidPlacement && !this.isOccupied(dropCol, dropRow)) {
+          this.selectedPiece.setCell(dropCol, dropRow)
+
+          if (this.selectedPiece.fromControlPanel) {
+            this.selectedPiece.deployed = true
+            this.selectedPiece.fromControlPanel = false
+          }
+
+          this.insects.push(this.selectedPiece)
+          this.selectedPiece = null
+
+          this.insects = this.insects.toSorted((a, b) => {
+            return a.stackIndex !== b.stackIndex ? a.stackIndex - b.stackIndex : b.lastTouched - a.lastTouched
+          })
+        } else {
+          if (!this.selectedPiece.fromControlPanel && this.selectedPiece.deployed) {
+            this.selectedPiece.setCell(...prevCoordinates)
+            this.insects.push(this.selectedPiece)
+          }
+
+          this.selectedPiece = null
+        }
+
+        this.setBoardCursor(canvasX, canvasY)
+      }
+
+      this.availableMoves = []
+      this.requestDraw()
+    })
+
+    // Initialize control panel event subscriptions
+    this.controlPanel.initEvents()
 
     this.draw()
   }
@@ -118,7 +270,7 @@ export class Hive extends Board {
    * Override the drawGrid method to use parent implementation
    * but add any additional functionality needed
    */
-  drawGrid() {
+  #drawGrid() {
     // Remember current availableMoves
     const currentAvailableMoves = this.availableMoves
 
@@ -180,160 +332,6 @@ export class Hive extends Board {
       }
     }
     this.buttons = []
-  }
-
-  // Event Handlers
-  /**
-   * @param {MouseEvent} event
-   */
-  onMouseDown(event) {
-    // Get canvas coordinates
-    const canvasX = event.offsetX
-    const canvasY = event.offsetY
-
-    // Check if any button was clicked
-    for (const button of this.buttons) {
-      if (button.isPointInside(canvasX, canvasY)) {
-        button.action()
-        return
-      }
-    }
-
-    // Check if click is within board boundaries
-    if (!this.isWithinBoard(canvasX, canvasY, this.hexSize)) {
-      return // Click outside board area
-    }
-
-    const selectedPieceIndex = this.insects.findLastIndex((p) => {
-      return this.isPieceUnderCursor(p.col, p.row, canvasX, canvasY)
-    })
-
-    if (selectedPieceIndex !== -1) {
-      ;[this.selectedPiece] = this.insects.splice(selectedPieceIndex, 1)
-      this.selectedPiece.isDragging = true
-
-      // Store the canvas position for dragging
-      this.selectedPiece.x = canvasX
-      this.selectedPiece.y = canvasY
-
-      this.selectedPiece.lastTouched = Date.now()
-
-      // Initialize available moves for the selected piece
-      this.availableMoves = this.selectedPiece.getAvailableMoves(this)
-      this.draw()
-    }
-    this.setBoardCursor(canvasX, canvasY)
-  }
-
-  onMouseMove(event) {
-    const canvasX = event.offsetX
-    const canvasY = event.offsetY
-
-    // Update button hover states
-    let buttonStateChanged = false
-    for (const button of this.buttons) {
-      const wasHovered = button.isHovered
-      button.isHovered = button.isPointInside(canvasX, canvasY)
-      if (wasHovered !== button.isHovered) {
-        buttonStateChanged = true
-      }
-    }
-
-    // Redraw if any button's hover state changed
-    if (buttonStateChanged) {
-      this.draw()
-    }
-
-    this.setBoardCursor(canvasX, canvasY)
-
-    if (this.selectedPiece) {
-      // Update canvas position for dragging
-      this.selectedPiece.setPosition(canvasX, canvasY)
-
-      // Calculate and show available moves
-      if (this.selectedPiece.deployed) {
-        // This is an existing piece - calculate valid moves based on game rules
-        this.availableMoves = this.selectedPiece.getAvailableMoves(this)
-      } else {
-        // This is a new piece being placed - use centralized method
-        this.availableMoves = this.getAvailablePlacementPositions(canvasX, canvasY)
-      }
-
-      this.draw()
-    }
-  }
-
-  /**
-   * @param {MouseEvent} event
-   */
-  onMouseUp(event) {
-    const canvasX = event.offsetX
-    const canvasY = event.offsetY
-
-    // Handle button release if needed
-    for (const button of this.buttons) {
-      if (button.isPressed) {
-        button.isPressed = false
-        if (button.isPointInside(canvasX, canvasY)) {
-          button.action()
-        }
-        this.draw()
-        return
-      }
-    }
-
-    if (this.selectedPiece) {
-      // Calculate cell coordinates for the drop location
-      const [dropCol, dropRow] = this.canvasToBoardCoords(canvasX, canvasY)
-      const prevCoordinates = [this.selectedPiece.col, this.selectedPiece.row]
-
-      // Check if placement is valid
-      let isValidPlacement = false
-
-      if (this.selectedPiece.fromControlPanel || !this.selectedPiece.deployed) {
-        // For new pieces, check against available placement positions
-        isValidPlacement = this.availableMoves.some(([col, row]) => col === dropCol && row === dropRow)
-      } else {
-        // For existing pieces, check against available moves for that piece
-        isValidPlacement = this.availableMoves.some(([col, row]) => col === dropCol && row === dropRow)
-      }
-
-      if (isValidPlacement && !this.isOccupied(dropCol, dropRow)) {
-        // Valid placement - place the insect
-        this.selectedPiece.setCell(dropCol, dropRow)
-
-        if (this.selectedPiece.fromControlPanel) {
-          // Mark new pieces as deployed
-          this.selectedPiece.deployed = true
-          this.selectedPiece.fromControlPanel = false
-        }
-
-        // Add the piece to the board
-        this.insects.push(this.selectedPiece)
-        this.selectedPiece = null
-
-        // Sort insects by stack index and last touched time
-        this.insects = this.insects.sort((a, b) => {
-          return a.stackIndex !== b.stackIndex ? a.stackIndex - b.stackIndex : b.lastTouched - a.lastTouched
-        })
-      } else {
-        // Invalid placement - return piece to original position or discard it
-        if (!this.selectedPiece.fromControlPanel && this.selectedPiece.deployed) {
-          // Return existing pieces to their original position
-          this.selectedPiece.setCell(...prevCoordinates)
-          this.insects.push(this.selectedPiece)
-        }
-
-        // Clear the selected piece reference
-        this.selectedPiece = null
-      }
-
-      this.setBoardCursor(canvasX, canvasY)
-    }
-
-    // Reset available moves on mouse up
-    this.availableMoves = []
-    this.draw()
   }
 
   /**
@@ -428,7 +426,7 @@ export class Hive extends Board {
     this.clear()
 
     // Draw the grid
-    this.drawGrid()
+    this.#drawGrid()
 
     this.insects.forEach((piece) => {
       // Check if piece is within view bounds with some padding
@@ -451,6 +449,7 @@ export class Hive extends Board {
       button.draw(this.ctx)
     }
 
+    // Fill the area outside the board boundaries with white to "erase" or hide anything drawn outside the hex board
     {
       if (this.y > 0) {
         this.ctx.beginPath()
@@ -513,27 +512,28 @@ export class Hive extends Board {
       return false
     }
 
-    // Setup for placement
-    this.selectedPiece = insect
-    this.selectedPiece.isDragging = true
-    this.selectedPiece.fromControlPanel = true
-    this.selectedPiece.setPosition(canvasX, canvasY)
+    // Place the insect directly on the board
+    insect.setBoard(this)
+    insect.setCell(dropCol, dropRow)
+    insect.deployed = true
+    insect.fromControlPanel = false
+    insect.isDragging = false
+    this.insects.push(insect)
 
-    // Make available positions visible
-    this.availableMoves = validPositions
+    // Sort insects by stack index and last touched time
+    this.insects = this.insects.toSorted((a, b) => {
+      return a.stackIndex !== b.stackIndex ? a.stackIndex - b.stackIndex : b.lastTouched - a.lastTouched
+    })
 
-    // Process the drop using the existing mouseUp handler
-    this.onMouseUp({ offsetX: canvasX, offsetY: canvasY })
+    this.requestDraw()
     return true
   }
 
   /**
    * Calculates available positions for placing new insects
-   * @param {number} [canvasX] Optional canvas X coordinate for first insect placement
-   * @param {number} [canvasY] Optional canvas Y coordinate for first insect placement
    * @returns {Array<[number, number]>} Array of available board positions
    */
-  getAvailablePlacementPositions(canvasX, canvasY) {
+  getAvailablePlacementPositions() {
     // First insect can be placed at origin
     if (this.insects.length === 0) {
       return [[0, 0]]

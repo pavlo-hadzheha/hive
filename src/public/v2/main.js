@@ -1,0 +1,238 @@
+import { GameController } from './controller/game-controller.js'
+import { DragController } from './controller/drag-controller.js'
+import { BoardRenderer } from './renderer/board-renderer.js'
+import { ControlPanelRenderer } from './renderer/control-panel-renderer.js'
+import { drawButton } from './renderer/button-renderer.js'
+import { createButton } from './ui/button.js'
+import { GameStatus, PLAYER_COLORS } from './utils/constants.js'
+import { getActiveAlerts, hasActiveAlerts } from './ui/alert.js'
+import { drawAlerts } from './renderer/alert-renderer.js'
+
+// Canvas setup
+const canvas = document.getElementById('board')
+const ctx = canvas.getContext('2d', { alpha: false })
+
+let boardWidth = 0
+let panelWidth = 0
+
+// Create renderers (dimensions set by resize)
+const boardRenderer = new BoardRenderer(ctx, {
+  x: 0,
+  y: 0,
+  width: 1,
+  height: 1,
+})
+
+const panelRenderer = new ControlPanelRenderer(ctx, {
+  x: 0,
+  y: 0,
+  width: 1,
+  height: 1,
+})
+
+// Schedule a batched redraw via rAF
+function scheduleRedraw() {
+  boardRenderer.requestDraw(() => drawAll())
+}
+
+const STORAGE_KEY = 'hive-v2-state'
+
+// Create game controller
+const gameController = new GameController(() => {
+  saveState()
+  scheduleRedraw()
+})
+
+// Persistence
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, gameController.save())
+  } catch (_) { /* storage full or unavailable */ }
+}
+
+function loadState() {
+  try {
+    const json = localStorage.getItem(STORAGE_KEY)
+    if (json) {
+      gameController.load(json)
+      return true
+    }
+  } catch (_) { /* corrupted or unavailable */ }
+  return false
+}
+
+// Buttons — recreated on resize
+let buttons = []
+
+function createButtons() {
+  return [
+    createButton(boardWidth / 2 - 50, 10, 100, 30, 'Reset View', () => {
+      boardRenderer.setViewState(0, 0, 1)
+      scheduleRedraw()
+    }),
+    createButton(boardWidth / 2 + 60, 10, 30, 30, '+', () => {
+      boardRenderer.zoom = Math.min(boardRenderer.zoom + 0.1, 2)
+      scheduleRedraw()
+    }),
+    createButton(boardWidth / 2 - 90, 10, 30, 30, '-', () => {
+      boardRenderer.zoom = Math.max(boardRenderer.zoom - 0.1, 0.7)
+      scheduleRedraw()
+    }),
+    createButton(10, 10, 90, 30, 'New Game', () => {
+      gameController.reset()
+      boardRenderer.setViewState(0, 0, 1)
+    }),
+  ]
+}
+
+// Create drag controller
+const dragController = new DragController(canvas, gameController, boardRenderer, panelRenderer, buttons)
+
+// Resize handler
+function resize() {
+  const dpr = window.devicePixelRatio || 1
+  const w = window.innerWidth
+  const h = window.innerHeight
+
+  canvas.width = w * dpr
+  canvas.height = h * dpr
+  canvas.style.width = w + 'px'
+  canvas.style.height = h + 'px'
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+  boardWidth = w * 0.7
+  panelWidth = w - boardWidth
+
+  // Update board renderer
+  boardRenderer.x = 0
+  boardRenderer.y = 0
+  boardRenderer.width = boardWidth
+  boardRenderer.height = h
+
+  // Update panel renderer
+  panelRenderer.x = boardWidth
+  panelRenderer.y = 0
+  panelRenderer.width = panelWidth
+  panelRenderer.height = h
+
+  // Recreate buttons at new positions
+  buttons = createButtons()
+  dragController.buttons = buttons
+
+  drawAll()
+}
+
+window.addEventListener('resize', resize)
+
+// Draw function
+function drawAll() {
+  const state = gameController.state
+
+  // Clear
+  boardRenderer.clear()
+
+  // Grid
+  boardRenderer.drawGrid()
+
+  // Board pieces (skip dragged piece if from board)
+  const piecesToDraw = dragController.draggedPiece?.fromBoard
+    ? state.boardPieces.filter((p) => p.id !== dragController.draggedPiece.piece.id)
+    : state.boardPieces
+  boardRenderer.drawPieces(piecesToDraw)
+
+  // Available moves drawn after pieces so highlights show on occupied cells too
+  boardRenderer.drawAvailableMoves(dragController.availableMoves, dragController.draggedPiece?.piece)
+
+  // Board border
+  boardRenderer.drawBorder()
+
+  // Buttons
+  for (const button of buttons) {
+    drawButton(ctx, button)
+  }
+
+  // Mask outside board area
+  boardRenderer.drawOutsideMask()
+
+  // Control panel
+  panelRenderer.draw(
+    state.player1Hand,
+    state.player2Hand,
+    dragController.draggedPiece?.piece.id
+  )
+
+  // Turn indicator
+  drawTurnIndicator(ctx, state)
+
+  // Dragged piece on top
+  if (dragController.draggedPiece) {
+    const { piece, canvasX, canvasY } = dragController.draggedPiece
+    boardRenderer.drawDraggedPiece(piece, canvasX, canvasY)
+  }
+
+  // Alerts (bottom-left)
+  const viewHeight = canvas.height / (window.devicePixelRatio || 1)
+  const activeAlerts = getActiveAlerts()
+  drawAlerts(ctx, activeAlerts, viewHeight)
+
+  // Keep redrawing while alerts are animating
+  if (hasActiveAlerts()) {
+    scheduleRedraw()
+  }
+}
+
+function drawTurnIndicator(ctx, state) {
+  ctx.save()
+  const x = boardWidth + panelWidth / 2
+  const y = canvas.height / (window.devicePixelRatio || 1) - 50
+
+  ctx.textAlign = 'center'
+
+  if (state.status === GameStatus.WIN) {
+    ctx.font = 'bold 18px Arial'
+    ctx.shadowColor = '#00ff80'
+    ctx.shadowBlur = 12
+    ctx.fillStyle = '#00ff80'
+    ctx.fillText(`Player ${state.winner + 1} wins!`, x, y)
+  } else if (state.status === GameStatus.DRAW) {
+    ctx.font = 'bold 18px Arial'
+    ctx.shadowColor = '#ffcc00'
+    ctx.shadowBlur = 12
+    ctx.fillStyle = '#ffcc00'
+    ctx.fillText('Draw!', x, y)
+  } else {
+    const color = PLAYER_COLORS[state.currentPlayer]
+
+    // Player color indicator with glow
+    ctx.beginPath()
+    ctx.arc(x, y - 20, 12, 0, Math.PI * 2)
+    ctx.shadowColor = color
+    ctx.shadowBlur = 10
+    ctx.fillStyle = color
+    ctx.fill()
+    ctx.shadowBlur = 0
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+
+    // Turn text
+    ctx.font = 'bold 14px Arial'
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'
+    ctx.fillText(`Turn ${state.turnNumber}`, x, y + 10)
+
+    ctx.font = '12px Arial'
+    ctx.fillStyle = 'rgba(255,255,255,0.5)'
+    ctx.fillText(`Player ${state.currentPlayer + 1}`, x, y + 28)
+  }
+
+  ctx.restore()
+}
+
+// Wire up
+dragController.drawAll = drawAll
+
+// Start
+loadState()
+resize()
+dragController.init()

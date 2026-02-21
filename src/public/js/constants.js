@@ -2,6 +2,7 @@ export class Constants {
   static HEX_SIZE = 40
   static HEX_SIDES = 6
   static HEX_ANGLE = Math.PI / 3
+  static WHEEL_SENSITIVITY = 1
 
   static STACKED_X_OFFSET_MULTIPLIER = 2
   static STACKED_Y_OFFSET_MULTIPLIER = -2

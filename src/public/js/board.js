@@ -1,7 +1,43 @@
 import { Constants } from './constants.js'
 import { Hex } from './hex.js'
+import { EventEmitter } from './event-emitter.js'
 
-export class Board {
+/**
+ * BoardEvents - defines and documents all board event names
+ *
+ * All events receive the raw DOM event (MouseEvent/WheelEvent) as their first argument.
+ *
+ * Events:
+ *   board:wheel                - user scrolled the board (WheelEvent)
+ *   board:mousedown            - mouse button pressed (MouseEvent)
+ *   board:mouseup              - mouse button released (MouseEvent)
+ *   board:mousemove            - mouse moved over canvas (MouseEvent)
+ *   board:mouseenter           - mouse entered canvas (MouseEvent)
+ *   board:mouseleave           - mouse left canvas (MouseEvent)
+ *   board:click                - mouse clicked on board (MouseEvent)
+ *   board:dblclick             - double-clicked on board (MouseEvent)
+ *   board:contextmenu          - context menu requested (MouseEvent)
+ *   board:draw                 - board finished drawing/repainting
+ *   board:resize               - canvas resized (width, height)
+ */
+export const BoardEvents = {
+  // Board-wide events
+  WHEEL: 'board:wheel',
+  MOUSEDOWN: 'board:mousedown',
+  MOUSEUP: 'board:mouseup',
+  MOUSEMOVE: 'board:mousemove',
+  MOUSEENTER: 'board:mouseenter',
+  MOUSELEAVE: 'board:mouseleave',
+  CLICK: 'board:click',
+  DBLCLICK: 'board:dblclick',
+  CONTEXTMENU: 'board:contextmenu',
+
+  // Draw/resize
+  DRAW: 'board:draw',
+  RESIZE: 'board:resize',
+}
+
+export class Board extends EventEmitter {
   // Instance Properties
   /** @type {HTMLCanvasElement} */
   canvas
@@ -12,12 +48,12 @@ export class Board {
   // Constructor
   /**
    * @param {HTMLCanvasElement} canvas
-
+   *
    * @param {Object} [opts] Rectangle parameters for positioning
-
+   *
    * @param {number} [opts.x=0] X coordinate of top-left corner
    * @param {number} [opts.y=0] Y coordinate of top-left corner
-
+   *
    * @param {boolean} [opts.origin=false] Draw the origin hex
    * @param {string} [opts.originColor='orange'] Color of the origin hex
    *
@@ -29,15 +65,15 @@ export class Board {
    *
    * @param {number} [opts.width] Width of the board (defaults to 80% of canvas)
    * @param {number} [opts.height] Height of the board (defaults to canvas height)
-
+   *
    * @param {string} [opts.stripedHexColor] Color of the striped pattern
    * @param {string} [opts.hexColor] Color of the hexagons
-   * 
+   *
    * @param {string} [opts.pieceColor] Color of the insects
-   * 
+   *
    * @param {boolean} [opts.centerPointIndicator=false] Draw the center point indicator
    * @param {boolean} [opts.effectiveCenterPointIndicator=false] Draw the effective center point indicator
-   * 
+   *
    * @param {boolean} [opts.showCoordinateInfo=false] Draw the coordinate info
    * @param {boolean|string} [opts.scrollable=false] Whether the board is scrollable. Can be:
    *   - true: scrollable in both directions
@@ -67,6 +103,7 @@ export class Board {
       showCoordinateInfo,
     } = {}
   ) {
+    super()
     this.canvas = canvas
     this.ctx = this.canvas.getContext('2d', { alpha: false })
 
@@ -97,6 +134,9 @@ export class Board {
     this.height = height || this.canvas.height
 
     this.insects = []
+
+    // Selected piece public property
+    this.selectedPiece = null
   }
 
   get centerX() {
@@ -109,50 +149,6 @@ export class Board {
 
   get hexSize() {
     return Constants.HEX_SIZE * this.zoom
-  }
-
-  init() {
-    if (this.scrollable) {
-      this.canvas.addEventListener('wheel', (e) => this.onWheel(e))
-    }
-
-    this.draw()
-  }
-
-  /**
-   * @param {WheelEvent} event
-   */
-  onWheel(event) {
-    if (!this.isWithinBoard(event.offsetX, event.offsetY)) return
-
-    // Prevent default scrolling behavior
-    event.preventDefault()
-
-    // Adjust scroll sensitivity (lower value = faster scrolling)
-    const sensitivity = 1
-
-    // Handle horizontal scrolling based on scrollable option
-    if (this.scrollable === true || this.scrollable === 'horizontal') {
-      this.offsetX -= event.deltaX / sensitivity
-
-      // Optional: Add limits to prevent scrolling too far horizontally
-      const maxHorizontalOffset = this.hexSize * 15 // Adjust as needed
-      this.offsetX = Math.max(-maxHorizontalOffset, Math.min(maxHorizontalOffset, this.offsetX))
-    }
-
-    // Handle vertical scrolling based on scrollable option
-    if (this.scrollable === true || this.scrollable === 'vertical') {
-      this.offsetY -= event.deltaY / sensitivity
-
-      // Optional: Add limits to prevent scrolling too far vertically
-      const maxVerticalOffset = this.hexSize * 15 // Adjust as needed
-      this.offsetY = Math.max(-maxVerticalOffset, Math.min(maxVerticalOffset, this.offsetY))
-    }
-
-    this.setBoardCursor(event.offsetX, event.offsetY)
-
-    // Redraw with the new offset
-    this.draw()
   }
 
   isWithinBoard(x, y, padding = 0) {
@@ -309,6 +305,8 @@ export class Board {
   }
 
   drawGrid() {
+    console.log('drawing grid:board');
+
     // Calculate the visible range in board coordinates
     const [[startCol, startRow], [endCol, endRow]] = this.getVisibleRange(2)
 
@@ -386,6 +384,16 @@ export class Board {
 
     // Reset line width
     this.ctx.lineWidth = 1
+  }
+
+  requestDraw() {
+    if (!this._drawRequested) {
+      this._drawRequested = true
+      requestAnimationFrame(() => {
+        this._drawRequested = false
+        this.draw()
+      })
+    }
   }
 
   clear() {
