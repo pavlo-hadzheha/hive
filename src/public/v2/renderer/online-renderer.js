@@ -71,3 +71,76 @@ export function drawOnlineStatus(ctx, status, localPlayerIndex, panelX, panelY, 
 
   ctx.restore()
 }
+
+/**
+ * Draw the move countdown timer on the board area.
+ * @param {number} centerX — horizontal center
+ * @param {number} topY    — top edge of the timer box
+ */
+export function drawMoveTimer(ctx, remainingMs, isLocalTurn, centerX, topY) {
+  if (remainingMs === null) return
+
+  const totalSec = Math.ceil(remainingMs / 1000)
+  const minutes = Math.floor(totalSec / 60)
+  const seconds = totalSec % 60
+  const timeStr = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+
+  // Urgency color: green → yellow → red
+  let color, glowColor
+  if (totalSec > 20) {
+    color = '#00ff88'
+    glowColor = 'rgba(0, 255, 136, 0.4)'
+  } else if (totalSec > 10) {
+    color = '#ffcc00'
+    glowColor = 'rgba(255, 204, 0, 0.4)'
+  } else {
+    color = '#ff3344'
+    glowColor = 'rgba(255, 51, 68, 0.6)'
+  }
+
+  // Pulse effect in last 10 seconds
+  let alpha = 1
+  if (totalSec <= 10 && totalSec > 0) {
+    alpha = Math.sin(Date.now() / 200) * 0.3 + 0.7
+  }
+
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.globalAlpha = alpha
+
+  // Background box
+  const boxW = 180
+  const boxH = 56
+  const boxX = centerX - boxW / 2
+  const boxY = topY
+
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.6)'
+  ctx.beginPath()
+  ctx.roundRect(boxX, boxY, boxW, boxH, 8)
+  ctx.fill()
+
+  ctx.strokeStyle = totalSec <= 10 ? 'rgba(255, 51, 68, 0.5)' : 'rgba(255, 255, 255, 0.1)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.roundRect(boxX, boxY, boxW, boxH, 8)
+  ctx.stroke()
+
+  // Label
+  ctx.font = 'bold 10px Arial'
+  ctx.letterSpacing = '2px'
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)'
+  ctx.fillText(isLocalTurn ? 'YOUR TIME' : "OPPONENT'S TIME", centerX, boxY + 14)
+  ctx.letterSpacing = '0px'
+
+  // Digital time display
+  ctx.shadowColor = glowColor
+  ctx.shadowBlur = 16
+  ctx.fillStyle = color
+  ctx.font = '600 36px "Courier New", "Lucida Console", monospace'
+  ctx.fillText(timeStr, centerX, boxY + 38)
+  ctx.shadowBlur = 0
+
+  ctx.globalAlpha = 1
+  ctx.restore()
+}

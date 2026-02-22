@@ -3,12 +3,15 @@ import {
   MSG_QUEUE_LEAVE,
   MSG_GAME_ACTION,
   MSG_GAME_RESIGN,
+  MSG_GAME_TIMEOUT,
   MSG_QUEUE_WAITING,
   MSG_GAME_MATCHED,
   MSG_GAME_OPPONENT_DISCONNECTED,
   MSG_GAME_OPPONENT_RESIGNED,
+  MSG_GAME_OPPONENT_TIMED_OUT,
 } from './protocol.js'
 import { showAlert, AlertType } from '../ui/alert.js'
+import { MOVE_TIMEOUT_MS } from '../utils/constants.js'
 
 /**
  * Manages WebSocket connection and bridges network ↔ GameController.
@@ -27,6 +30,9 @@ export class NetworkController {
     // Store references to prototype methods for wrapping/unwrapping
     this._origPlacePiece = gameController.placePiece
     this._origMovePiece = gameController.movePiece
+
+    this._moveTimerId = null
+    this._moveDeadline = null // timestamp when current turn expires
   }
 
   get isOnline() {
@@ -74,6 +80,7 @@ export class NetworkController {
   }
 
   disconnect() {
+    this._clearMoveTimer()
     this._unwrapMethods()
     if (this.ws) {
       this.ws.close()
@@ -102,6 +109,34 @@ export class NetworkController {
     this.disconnect()
   }
 
+  getRemainingTime() {
+    if (!this._moveDeadline) return null
+    return Math.max(0, this._moveDeadline - Date.now())
+  }
+
+  _startMoveTimer() {
+    this._clearMoveTimer()
+    this._moveDeadline = Date.now() + MOVE_TIMEOUT_MS
+    this._moveTimerId = setTimeout(() => {
+      if (this.status !== 'playing') return
+      const isLocalTurn = this.gc.state.currentPlayer === this.localPlayerIndex
+      if (isLocalTurn) {
+        // Local player ran out of time — notify opponent and disconnect
+        this._send({ type: MSG_GAME_TIMEOUT })
+        showAlert('You ran out of time!', AlertType.WARNING)
+        this.disconnect()
+      }
+    }, MOVE_TIMEOUT_MS)
+  }
+
+  _clearMoveTimer() {
+    if (this._moveTimerId !== null) {
+      clearTimeout(this._moveTimerId)
+      this._moveTimerId = null
+    }
+    this._moveDeadline = null
+  }
+
   _send(msg) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg))
@@ -127,6 +162,7 @@ export class NetworkController {
 
         this.status = 'playing'
         this.onStatusChange()
+        this._startMoveTimer()
         break
 
       case MSG_GAME_ACTION:
@@ -136,6 +172,7 @@ export class NetworkController {
         } else if (msg.action === 'move') {
           this._origMovePiece.call(this.gc, msg.pieceId, msg.col, msg.row)
         }
+        this._startMoveTimer()
         break
 
       case MSG_GAME_OPPONENT_DISCONNECTED:
@@ -145,6 +182,11 @@ export class NetworkController {
 
       case MSG_GAME_OPPONENT_RESIGNED:
         showAlert('Opponent resigned', AlertType.WARNING)
+        this.disconnect()
+        break
+
+      case MSG_GAME_OPPONENT_TIMED_OUT:
+        showAlert('Opponent ran out of time — you win!', AlertType.SUCCESS)
         this.disconnect()
         break
     }
@@ -162,6 +204,7 @@ export class NetworkController {
       const result = self._origPlacePiece.call(gc, pieceId, col, row)
       if (result.success) {
         self._send({ type: MSG_GAME_ACTION, action: 'place', pieceId, col, row })
+        self._startMoveTimer()
       }
       return result
     }
@@ -174,6 +217,7 @@ export class NetworkController {
       const result = self._origMovePiece.call(gc, pieceId, destCol, destRow)
       if (result.success) {
         self._send({ type: MSG_GAME_ACTION, action: 'move', pieceId, col: destCol, row: destRow })
+        self._startMoveTimer()
       }
       return result
     }

@@ -73,6 +73,9 @@ export const PIECE_GRADIENT_COLORS = [
   ['#5a5a5a', '#1a1a1a'],
 ]
 
+// Move timeout (online play)
+export const MOVE_TIMEOUT_MS = 60_000
+
 // Axial directions for hex neighbor calculation
 export const AXIAL_DIRECTIONS = [
   [0, -1],

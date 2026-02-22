@@ -4,6 +4,7 @@
 export const AlertType = Object.freeze({
   INFO: 'info',
   WARNING: 'warning',
+  SUCCESS: 'success',
 })
 
 const ALERT_DURATION = 2500

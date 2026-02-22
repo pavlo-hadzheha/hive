@@ -19,6 +19,12 @@ const STYLES = {
     accent: '#ff4040',
     text: 'rgba(255, 220, 220, 0.95)',
   },
+  [AlertType.SUCCESS]: {
+    bg: 'rgba(15, 60, 30, 0.9)',
+    border: 'rgba(0, 200, 100, 0.6)',
+    accent: '#00cc66',
+    text: 'rgba(220, 255, 230, 0.95)',
+  },
 }
 
 /**

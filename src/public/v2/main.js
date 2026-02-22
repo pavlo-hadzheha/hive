@@ -8,7 +8,7 @@ import { GameStatus, PLAYER_COLORS } from './utils/constants.js'
 import { getActiveAlerts, hasActiveAlerts } from './ui/alert.js'
 import { drawAlerts } from './renderer/alert-renderer.js'
 import { NetworkController } from './network/network-controller.js'
-import { drawOnlineStatus, drawMatchmakingOverlay } from './renderer/online-renderer.js'
+import { drawOnlineStatus, drawMatchmakingOverlay, drawMoveTimer } from './renderer/online-renderer.js'
 
 // Canvas setup
 const canvas = document.getElementById('board')
@@ -208,6 +208,13 @@ function drawAll() {
     drawOnlineStatus(ctx, networkController.status, networkController.localPlayerIndex, boardWidth, 0, panelWidth)
   }
 
+  // Move timer (online play) — centered on board, below top buttons
+  if (networkController && networkController.status === 'playing') {
+    const remaining = networkController.getRemainingTime()
+    const isLocalTurn = state.currentPlayer === networkController.localPlayerIndex
+    drawMoveTimer(ctx, remaining, isLocalTurn, boardWidth / 2, 55)
+  }
+
   // Turn indicator
   drawTurnIndicator(ctx, state)
 
@@ -234,8 +241,9 @@ function drawAll() {
     }
   }
 
-  // Keep redrawing while alerts or queued animation are active
-  if (hasActiveAlerts() || isSearching) {
+  // Keep redrawing while alerts, queued animation, or move timer are active
+  const hasTimer = networkController && networkController.status === 'playing' && networkController.getRemainingTime() !== null
+  if (hasActiveAlerts() || isSearching || hasTimer) {
     scheduleRedraw()
   }
 }

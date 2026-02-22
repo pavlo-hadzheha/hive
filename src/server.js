@@ -152,6 +152,23 @@ wss.on("connection", (ws) => {
         break;
       }
 
+      case "game:timeout": {
+        const info = socketToRoom.get(ws);
+        if (!info) return;
+        const room = rooms.get(info.roomId);
+        if (!room) return;
+        const otherIdx = info.playerIndex === 0 ? 1 : 0;
+        const otherSocket = room.sockets[otherIdx];
+        if (otherSocket) {
+          send(otherSocket, { type: "game:opponent_timed_out" });
+          socketToRoom.delete(otherSocket);
+        }
+        rooms.delete(info.roomId);
+        socketToRoom.delete(ws);
+        logger.info({ roomId: info.roomId }, "Player timed out");
+        break;
+      }
+
       case "game:resign": {
         const info = socketToRoom.get(ws);
         if (!info) return;
