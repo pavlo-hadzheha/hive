@@ -35,7 +35,7 @@ app.use(express.static(path.join(__dirname, "public")));
 const wss = new WebSocketServer({ server });
 
 // --- Matchmaking & Relay state ---
-let waitingSocket = null;
+const waitingQueue = []; // FIFO queue of sockets waiting for a match
 const rooms = new Map(); // roomId → { sockets: [ws0, ws1] }
 const socketToRoom = new Map(); // ws → { roomId, playerIndex }
 let nextRoomId = 1;
@@ -48,8 +48,9 @@ function send(ws, msg) {
 
 function cleanupSocket(ws) {
   // Remove from queue
-  if (waitingSocket === ws) {
-    waitingSocket = null;
+  const queueIdx = waitingQueue.indexOf(ws);
+  if (queueIdx !== -1) {
+    waitingQueue.splice(queueIdx, 1);
   }
 
   // Remove from room
@@ -86,31 +87,45 @@ wss.on("connection", (ws) => {
       case "queue:join": {
         if (socketToRoom.has(ws)) return; // already in a game
 
-        if (waitingSocket === null || waitingSocket === ws) {
-          waitingSocket = ws;
+        if (waitingQueue.includes(ws)) return; // already in queue
+
+        // Try to match with the first waiting player
+        let matched = null;
+        while (waitingQueue.length > 0) {
+          const candidate = waitingQueue.shift();
+          if (candidate.readyState !== candidate.OPEN) {
+            logger.debug("Discarding stale socket from queue");
+            continue;
+          }
+          matched = candidate;
+          break;
+        }
+
+        if (!matched) {
+          waitingQueue.push(ws);
           send(ws, { type: "queue:waiting" });
-          logger.info({ waiting: 1, connected: wss.clients.size, inGame: rooms.size * 2 }, "Player joined queue, waiting for opponent");
+          logger.info({ waiting: waitingQueue.length, connected: wss.clients.size, inGame: rooms.size * 2 }, "Player joined queue, waiting for opponent");
         } else {
           // Match found
           const roomId = String(nextRoomId++);
-          const room = { sockets: [waitingSocket, ws] };
+          const room = { sockets: [matched, ws] };
           rooms.set(roomId, room);
-          socketToRoom.set(waitingSocket, { roomId, playerIndex: 0 });
+          socketToRoom.set(matched, { roomId, playerIndex: 0 });
           socketToRoom.set(ws, { roomId, playerIndex: 1 });
 
-          send(waitingSocket, { type: "game:matched", roomId, playerIndex: 0 });
+          send(matched, { type: "game:matched", roomId, playerIndex: 0 });
           send(ws, { type: "game:matched", roomId, playerIndex: 1 });
 
-          waitingSocket = null;
-          logger.info({ roomId, waiting: 0, connected: wss.clients.size, inGame: rooms.size * 2 }, "Players matched, game starting");
+          logger.info({ roomId, waiting: waitingQueue.length, connected: wss.clients.size, inGame: rooms.size * 2 }, "Players matched, game starting");
         }
         break;
       }
 
       case "queue:leave": {
-        if (waitingSocket === ws) {
-          waitingSocket = null;
-          logger.info("Player left queue");
+        const idx = waitingQueue.indexOf(ws);
+        if (idx !== -1) {
+          waitingQueue.splice(idx, 1);
+          logger.info({ waiting: waitingQueue.length }, "Player left queue");
         }
         break;
       }
