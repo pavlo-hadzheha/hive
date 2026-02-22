@@ -37,8 +37,8 @@ export const HEX_ANGLE = Math.PI / 3
 export const WHEEL_SENSITIVITY = 1
 
 // Stack rendering offsets
-export const STACKED_X_OFFSET_MULTIPLIER = 2
-export const STACKED_Y_OFFSET_MULTIPLIER = -2
+export const STACKED_X_OFFSET_MULTIPLIER = 4
+export const STACKED_Y_OFFSET_MULTIPLIER = -4
 
 // Dark theme — board
 export const BOARD_BG_COLOR = '#1a1a2e'

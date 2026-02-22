@@ -18,6 +18,11 @@ export class DragController {
     this.drawAll = null // set by main.js
     this.disabled = false // when true, only button interactions work
     this.localPlayerIndex = null // set by NetworkController when online
+    this.audioController = null // set by main.js
+  }
+
+  #playInvalid() {
+    if (this.audioController) this.audioController.playSound('invalid')
   }
 
   init() {
@@ -97,6 +102,7 @@ export class DragController {
       if (piece && isOpponentTurn) {
         if (piece.color === localColor) {
           showAlert("It's your opponent's turn", AlertType.WARNING)
+          this.#playInvalid()
           this.requestDraw()
         }
         return
@@ -105,6 +111,7 @@ export class DragController {
       if (piece && piece.color !== currentColor) {
         if (this.localPlayerIndex === null) {
           showAlert(`It's Player ${state.currentPlayer + 1}'s turn`, AlertType.WARNING)
+          this.#playInvalid()
           this.requestDraw()
         }
         return
@@ -113,12 +120,14 @@ export class DragController {
       if (piece && piece.color === currentColor) {
         if (mustPlaceQueen(state, state.currentPlayer) && piece.type !== PieceType.QUEEN) {
           showAlert('You must place your Queen this turn!', AlertType.WARNING)
+          this.#playInvalid()
           this.requestDraw()
           return
         }
         const moves = this.gc.getPlacementPositions()
         if (moves.length === 0) {
           showAlert('No valid placement positions', AlertType.WARNING)
+          this.#playInvalid()
           this.requestDraw()
           return
         }
@@ -136,6 +145,7 @@ export class DragController {
       if (topPiece && isOpponentTurn && this.boardRenderer.isPieceUnderCursor(boardCol, boardRow, x, y)) {
         if (topPiece.color === localColor) {
           showAlert("It's your opponent's turn", AlertType.WARNING)
+          this.#playInvalid()
           this.requestDraw()
         }
         return
@@ -143,6 +153,7 @@ export class DragController {
       if (topPiece && topPiece.color !== currentColor && this.boardRenderer.isPieceUnderCursor(boardCol, boardRow, x, y)) {
         if (this.localPlayerIndex === null) {
           showAlert(`It's Player ${state.currentPlayer + 1}'s turn`, AlertType.WARNING)
+          this.#playInvalid()
           this.requestDraw()
         }
         return
@@ -238,6 +249,7 @@ export class DragController {
 
         if (!result.success) {
           showAlert(result.reason, AlertType.WARNING)
+          this.#playInvalid()
         }
       }
     }

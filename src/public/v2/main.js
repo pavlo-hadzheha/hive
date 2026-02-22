@@ -9,6 +9,8 @@ import { getActiveAlerts, hasActiveAlerts } from './ui/alert.js'
 import { drawAlerts } from './renderer/alert-renderer.js'
 import { NetworkController } from './network/network-controller.js'
 import { drawOnlineStatus, drawMatchmakingOverlay, drawMoveTimer } from './renderer/online-renderer.js'
+import { AudioController } from './audio/audio-controller.js'
+import { drawAudioControls, isPointInMuteBtn, getSliderValue } from './renderer/audio-controls-renderer.js'
 
 // Canvas setup
 const canvas = document.getElementById('board')
@@ -39,10 +41,25 @@ function scheduleRedraw() {
 
 const STORAGE_KEY = 'hive-v2-state'
 
+// Audio
+const audioController = new AudioController()
+
 // Create game controller
-const gameController = new GameController(() => {
+const gameController = new GameController((eventType) => {
   saveState()
   scheduleRedraw()
+
+  // Play sounds based on event type
+  if (eventType === 'place' || eventType === 'move') {
+    const status = gameController.state.status
+    if (status === GameStatus.WIN || status === GameStatus.DRAW) {
+      audioController.playSound('win')
+    } else {
+      audioController.playSound(eventType)
+    }
+  } else if (eventType === 'reset') {
+    audioController.playSound('reset')
+  }
 })
 
 // Create network controller
@@ -122,6 +139,9 @@ function createButtons() {
 
   return btns
 }
+
+// Audio controls hit-test layout (updated each draw)
+let audioLayout = null
 
 // Create drag controller
 const dragController = new DragController(canvas, gameController, boardRenderer, panelRenderer, buttons)
@@ -216,6 +236,11 @@ function drawAll() {
   // Turn indicator
   drawTurnIndicator(ctx, state)
 
+  // Audio controls (bottom of panel, above turn indicator)
+  const viewH = canvas.height / (window.devicePixelRatio || 1)
+  const viewW = canvas.width / (window.devicePixelRatio || 1)
+  audioLayout = drawAudioControls(ctx, viewW, viewH, audioController.muted, audioController.volume)
+
   // Dragged piece on top
   if (dragController.draggedPiece) {
     const { piece, canvasX, canvasY } = dragController.draggedPiece
@@ -295,6 +320,47 @@ function drawTurnIndicator(ctx, state) {
 
 // Wire up
 dragController.drawAll = drawAll
+
+// Expose audio controller to drag controller for invalid-action sounds
+dragController.audioController = audioController
+
+// Audio control interactions (mute button + volume slider)
+let draggingSlider = false
+
+canvas.addEventListener('mousedown', (e) => {
+  const x = e.offsetX
+  const y = e.offsetY
+
+  // Resume audio context on first interaction
+  audioController.resumeContext()
+
+  if (isPointInMuteBtn(audioLayout, x, y)) {
+    audioController.toggleMute()
+    scheduleRedraw()
+    e.stopImmediatePropagation()
+    return
+  }
+  const val = getSliderValue(audioLayout, x, y)
+  if (val !== null) {
+    draggingSlider = true
+    audioController.setVolume(val)
+    scheduleRedraw()
+    e.stopImmediatePropagation()
+  }
+})
+
+canvas.addEventListener('mousemove', (e) => {
+  if (!draggingSlider) return
+  const val = getSliderValue(audioLayout, e.offsetX, e.offsetY)
+  if (val !== null) {
+    audioController.setVolume(val)
+    scheduleRedraw()
+  }
+})
+
+canvas.addEventListener('mouseup', () => {
+  draggingSlider = false
+})
 
 // Start
 loadState()

@@ -11,20 +11,6 @@ export function drawMatchmakingOverlay(ctx, canvasWidth, canvasHeight) {
   const centerX = canvasWidth / 2
   const centerY = canvasHeight / 2
 
-  // Spinning ring
-  const t = Date.now() / 1000
-  const ringRadius = 40
-  ctx.lineWidth = 3
-  ctx.lineCap = 'round'
-  for (let i = 0; i < 12; i++) {
-    const angle = (i / 12) * Math.PI * 2 + t * 2
-    const alpha = ((i / 12 + t * 0.5) % 1)
-    ctx.beginPath()
-    ctx.arc(centerX, centerY - 60, ringRadius, angle, angle + 0.3)
-    ctx.strokeStyle = `rgba(255, 204, 0, ${0.15 + alpha * 0.85})`
-    ctx.stroke()
-  }
-
   // "Searching for opponent" text
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'

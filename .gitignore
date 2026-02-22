@@ -1,2 +1,5 @@
 /node_modules
 *.drawio
+.agents/
+.claude/
+skills-lock.json

@@ -59,7 +59,7 @@ export class GameController {
     // Advance turn
     this.#advanceTurn()
 
-    this.onStateChange()
+    this.onStateChange('place')
     return { success: true }
   }
 
@@ -131,7 +131,7 @@ export class GameController {
     // Advance turn
     this.#advanceTurn()
 
-    this.onStateChange()
+    this.onStateChange('move')
     return { success: true }
   }
 
@@ -179,7 +179,7 @@ export class GameController {
   reset() {
     resetPieceIdCounter()
     this.state = createGameState()
-    this.onStateChange()
+    this.onStateChange('reset')
   }
 
   save() {
@@ -188,7 +188,7 @@ export class GameController {
 
   load(json) {
     this.state = deserialize(json)
-    this.onStateChange()
+    this.onStateChange('load')
   }
 
   #advanceTurn() {
