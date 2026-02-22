@@ -41,6 +41,16 @@ export class DragController {
 
     if (!this.boardRenderer.isWithinBoard(x, y)) return
 
+    // Pinch-to-zoom on trackpad (reported as wheel + ctrlKey)
+    if (event.ctrlKey) {
+      const zoomDelta = -event.deltaY * 0.01
+      const newZoom = Math.max(0.7, Math.min(2, this.boardRenderer.zoom + zoomDelta))
+      this.boardRenderer.setViewState(this.boardRenderer.offsetX, this.boardRenderer.offsetY, newZoom)
+      this.#updateCursor(x, y)
+      this.requestDraw()
+      return
+    }
+
     const sensitivity = WHEEL_SENSITIVITY
     let { offsetX, offsetY } = this.boardRenderer
 

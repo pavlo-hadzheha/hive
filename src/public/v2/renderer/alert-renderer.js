@@ -1,10 +1,10 @@
 import { AlertType } from '../ui/alert.js'
 
-const CARD_WIDTH = 280
-const CARD_HEIGHT = 44
-const CARD_MARGIN = 16
-const CARD_GAP = 8
-const CORNER_RADIUS = 10
+const CARD_WIDTH = 400
+const CARD_HEIGHT = 76
+const CARD_MARGIN = 20
+const CARD_GAP = 10
+const CORNER_RADIUS = 12
 
 const STYLES = {
   [AlertType.INFO]: {
@@ -80,7 +80,7 @@ export function drawAlerts(ctx, alerts, canvasHeight) {
     ctx.fill()
 
     // Text
-    ctx.font = '13px Arial, sans-serif'
+    ctx.font = '20px Arial, sans-serif'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillStyle = style.text
