@@ -1,4 +1,5 @@
 import { createGameState, findPieceById, getHand, isOccupied, getPiecesAt, serialize, deserialize } from '../model/game-state.js'
+import { resetPieceIdCounter } from '../model/piece.js'
 import { getAvailableMoves, getAvailablePlacementPositions, mustPlaceQueen, hasQueenOnBoard, isHiveConnected, checkWinCondition } from '../model/rules/index.js'
 import { PLAYER_COLORS, GameStatus, PieceType } from '../utils/constants.js'
 
@@ -176,6 +177,7 @@ export class GameController {
   }
 
   reset() {
+    resetPieceIdCounter()
     this.state = createGameState()
     this.onStateChange()
   }

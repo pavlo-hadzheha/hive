@@ -2,6 +2,10 @@ import { PieceType, STARTING_PIECES } from '../utils/constants.js'
 
 let nextId = 0
 
+export function resetPieceIdCounter() {
+  nextId = 0
+}
+
 /**
  * Create a piece data object
  */

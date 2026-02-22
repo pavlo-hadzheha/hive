@@ -16,6 +16,8 @@ export class DragController {
     this.draggedPiece = null // { piece, fromBoard, canvasX, canvasY }
     this.availableMoves = []
     this.drawAll = null // set by main.js
+    this.disabled = false // when true, only button interactions work
+    this.localPlayerIndex = null // set by NetworkController when online
   }
 
   init() {
@@ -32,6 +34,8 @@ export class DragController {
   }
 
   #handleWheel(event) {
+    if (this.disabled) return
+
     const x = event.offsetX
     const y = event.offsetY
 
@@ -53,12 +57,10 @@ export class DragController {
   }
 
   #handleMouseDown(event) {
-    if (this.gc.state.status !== GameStatus.PLAYING) return
-
     const x = event.offsetX
     const y = event.offsetY
 
-    // Check buttons
+    // Buttons always work (even when disabled — for Cancel, etc.)
     for (const button of this.buttons) {
       if (isPointInsideButton(button, x, y)) {
         button.action()
@@ -66,8 +68,13 @@ export class DragController {
       }
     }
 
+    if (this.disabled) return
+    if (this.gc.state.status !== GameStatus.PLAYING) return
+
     const state = this.gc.state
     const currentColor = PLAYER_COLORS[state.currentPlayer]
+    const localColor = this.localPlayerIndex !== null ? PLAYER_COLORS[this.localPlayerIndex] : null
+    const isOpponentTurn = this.localPlayerIndex !== null && state.currentPlayer !== this.localPlayerIndex
 
     // Check control panel pieces first
     if (this.panelRenderer.isWithinPanel(x, y)) {
@@ -77,9 +84,19 @@ export class DragController {
         x, y
       )
 
+      if (piece && isOpponentTurn) {
+        if (piece.color === localColor) {
+          showAlert("It's your opponent's turn", AlertType.WARNING)
+          this.requestDraw()
+        }
+        return
+      }
+
       if (piece && piece.color !== currentColor) {
-        showAlert(`It's Player ${state.currentPlayer + 1}'s turn`, AlertType.WARNING)
-        this.requestDraw()
+        if (this.localPlayerIndex === null) {
+          showAlert(`It's Player ${state.currentPlayer + 1}'s turn`, AlertType.WARNING)
+          this.requestDraw()
+        }
         return
       }
 
@@ -106,9 +123,18 @@ export class DragController {
     if (this.boardRenderer.isWithinBoard(x, y, this.boardRenderer.hexSize)) {
       const [boardCol, boardRow] = this.boardRenderer.canvasToBoardCoords(x, y)
       const topPiece = getPieceAt(state, boardCol, boardRow)
+      if (topPiece && isOpponentTurn && this.boardRenderer.isPieceUnderCursor(boardCol, boardRow, x, y)) {
+        if (topPiece.color === localColor) {
+          showAlert("It's your opponent's turn", AlertType.WARNING)
+          this.requestDraw()
+        }
+        return
+      }
       if (topPiece && topPiece.color !== currentColor && this.boardRenderer.isPieceUnderCursor(boardCol, boardRow, x, y)) {
-        showAlert(`It's Player ${state.currentPlayer + 1}'s turn`, AlertType.WARNING)
-        this.requestDraw()
+        if (this.localPlayerIndex === null) {
+          showAlert(`It's Player ${state.currentPlayer + 1}'s turn`, AlertType.WARNING)
+          this.requestDraw()
+        }
         return
       }
       if (topPiece && topPiece.color === currentColor && this.boardRenderer.isPieceUnderCursor(boardCol, boardRow, x, y)) {
@@ -131,7 +157,7 @@ export class DragController {
     const x = event.offsetX
     const y = event.offsetY
 
-    // Update button hover states
+    // Update button hover states (always, even when disabled)
     let buttonChanged = false
     for (const button of this.buttons) {
       const wasHovered = button.isHovered
@@ -139,6 +165,11 @@ export class DragController {
       if (wasHovered !== button.isHovered) buttonChanged = true
     }
     if (buttonChanged) this.requestDraw()
+
+    if (this.disabled) {
+      this.canvas.style.cursor = 'default'
+      return
+    }
 
     this.#updateCursor(x, y)
 
@@ -221,6 +252,12 @@ export class DragController {
 
     if (this.draggedPiece) {
       this.canvas.style.cursor = 'grabbing'
+      return
+    }
+
+    // In online mode, no grab cursor when it's not our turn
+    if (this.localPlayerIndex !== null && state.currentPlayer !== this.localPlayerIndex) {
+      this.canvas.style.cursor = 'default'
       return
     }
 

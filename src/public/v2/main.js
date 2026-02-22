@@ -7,6 +7,8 @@ import { createButton } from './ui/button.js'
 import { GameStatus, PLAYER_COLORS } from './utils/constants.js'
 import { getActiveAlerts, hasActiveAlerts } from './ui/alert.js'
 import { drawAlerts } from './renderer/alert-renderer.js'
+import { NetworkController } from './network/network-controller.js'
+import { drawOnlineStatus, drawMatchmakingOverlay } from './renderer/online-renderer.js'
 
 // Canvas setup
 const canvas = document.getElementById('board')
@@ -39,7 +41,19 @@ const STORAGE_KEY = 'hive-v2-state'
 
 // Create game controller
 const gameController = new GameController(() => {
-  saveState()
+  if (!networkController || !networkController.isOnline) {
+    saveState()
+  }
+  scheduleRedraw()
+})
+
+// Create network controller
+const networkController = new NetworkController(gameController, () => {
+  // Recreate buttons and update interaction state
+  buttons = createButtons()
+  dragController.buttons = buttons
+  dragController.disabled = networkController.status === 'connecting' || networkController.status === 'queued'
+  dragController.localPlayerIndex = networkController.status === 'playing' ? networkController.localPlayerIndex : null
   scheduleRedraw()
 })
 
@@ -65,24 +79,50 @@ function loadState() {
 let buttons = []
 
 function createButtons() {
-  return [
-    createButton(boardWidth / 2 - 50, 10, 100, 30, 'Reset View', () => {
+  const status = networkController ? networkController.status : 'disconnected'
+  const btns = []
+
+  // Only show board controls when not in matchmaking overlay
+  if (status !== 'connecting' && status !== 'queued') {
+    btns.push(createButton(boardWidth / 2 - 50, 10, 100, 30, 'Reset View', () => {
       boardRenderer.setViewState(0, 0, 1)
       scheduleRedraw()
-    }),
-    createButton(boardWidth / 2 + 60, 10, 30, 30, '+', () => {
+    }))
+    btns.push(createButton(boardWidth / 2 + 60, 10, 30, 30, '+', () => {
       boardRenderer.zoom = Math.min(boardRenderer.zoom + 0.1, 2)
       scheduleRedraw()
-    }),
-    createButton(boardWidth / 2 - 90, 10, 30, 30, '-', () => {
+    }))
+    btns.push(createButton(boardWidth / 2 - 90, 10, 30, 30, '-', () => {
       boardRenderer.zoom = Math.max(boardRenderer.zoom - 0.1, 0.7)
       scheduleRedraw()
-    }),
-    createButton(10, 10, 90, 30, 'New Game', () => {
+    }))
+  }
+
+  if (status === 'disconnected') {
+    btns.push(createButton(10, 10, 90, 30, 'New Game', () => {
       gameController.reset()
       boardRenderer.setViewState(0, 0, 1)
-    }),
-  ]
+    }))
+    btns.push(createButton(10, 50, 100, 30, 'Play Online', () => {
+      networkController.connect()
+    }))
+  } else if (status === 'connecting' || status === 'queued') {
+    const viewW = canvas.width / (window.devicePixelRatio || 1)
+    const viewH = canvas.height / (window.devicePixelRatio || 1)
+    const cancelW = 120
+    const cancelH = 40
+    btns.push(createButton(viewW / 2 - cancelW / 2, viewH / 2 + 70, cancelW, cancelH, 'Cancel', () => {
+      networkController.leaveQueue()
+    }))
+  } else if (status === 'playing') {
+    btns.push(createButton(10, 10, 100, 30, 'Leave Game', () => {
+      networkController.resign()
+      gameController.reset()
+      boardRenderer.setViewState(0, 0, 1)
+    }))
+  }
+
+  return btns
 }
 
 // Create drag controller
@@ -147,8 +187,9 @@ function drawAll() {
   // Board border
   boardRenderer.drawBorder()
 
-  // Buttons
+  // Buttons (Cancel is drawn separately on the matchmaking overlay)
   for (const button of buttons) {
+    if (button.text === 'Cancel') continue
     drawButton(ctx, button)
   }
 
@@ -161,6 +202,11 @@ function drawAll() {
     state.player2Hand,
     dragController.draggedPiece?.piece.id
   )
+
+  // Online status
+  if (networkController && networkController.isOnline) {
+    drawOnlineStatus(ctx, networkController.status, networkController.localPlayerIndex, boardWidth, 0, panelWidth)
+  }
 
   // Turn indicator
   drawTurnIndicator(ctx, state)
@@ -176,8 +222,20 @@ function drawAll() {
   const activeAlerts = getActiveAlerts()
   drawAlerts(ctx, activeAlerts, viewHeight)
 
-  // Keep redrawing while alerts are animating
-  if (hasActiveAlerts()) {
+  // Matchmaking overlay (drawn on top of everything)
+  const isSearching = networkController && (networkController.status === 'queued' || networkController.status === 'connecting')
+  if (isSearching) {
+    const viewW = canvas.width / (window.devicePixelRatio || 1)
+    const viewH = canvas.height / (window.devicePixelRatio || 1)
+    drawMatchmakingOverlay(ctx, viewW, viewH)
+    // Draw the cancel button on top of the overlay
+    for (const button of buttons) {
+      if (button.text === 'Cancel') drawButton(ctx, button)
+    }
+  }
+
+  // Keep redrawing while alerts or queued animation are active
+  if (hasActiveAlerts() || isSearching) {
     scheduleRedraw()
   }
 }
