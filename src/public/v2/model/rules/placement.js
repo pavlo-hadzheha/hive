@@ -1,6 +1,6 @@
 import { PieceType, PLAYER_COLORS } from '../../utils/constants.js'
 import { getNeighborPositions, isNeighbor } from '../hex-grid.js'
-import { isOccupied } from '../game-state.js'
+import { isOccupied, getVisiblePieces } from '../game-state.js'
 
 /**
  * Get available positions where a player can place a new piece.
@@ -21,11 +21,13 @@ export function getAvailablePlacementPositions(state, playerIndex) {
   }
 
   // After first moves: only adjacent to own color, not adjacent to opponent color
+  // Use only top pieces of each stack (a Beetle on top masks the color beneath)
   const playerColor = PLAYER_COLORS[playerIndex]
+  const visiblePieces = getVisiblePieces(state)
   const adjacentCells = new Set()
 
-  // Gather all unoccupied neighbors of own-color pieces
-  for (const piece of state.boardPieces) {
+  // Gather all unoccupied neighbors of own-color visible pieces
+  for (const piece of visiblePieces) {
     if (piece.color !== playerColor) continue
     const neighbors = getNeighborPositions(piece.col, piece.row)
     for (const [col, row] of neighbors) {
@@ -35,11 +37,11 @@ export function getAvailablePlacementPositions(state, playerIndex) {
     }
   }
 
-  // Filter out positions adjacent to opponent pieces
+  // Filter out positions adjacent to opponent's visible pieces
   return Array.from(adjacentCells)
     .map((coord) => coord.split(',').map(Number))
     .filter(([col, row]) => {
-      return !state.boardPieces.some(
+      return !visiblePieces.some(
         (p) => p.color !== playerColor && isNeighbor(p.col, p.row, col, row)
       )
     })
