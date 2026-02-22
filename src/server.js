@@ -35,15 +35,35 @@ app.use(express.static(path.join(__dirname, "public")));
 const wss = new WebSocketServer({ server });
 
 // --- Matchmaking & Relay state ---
+const MOVE_TIMEOUT_MS = 60_000;
 const waitingQueue = []; // FIFO queue of sockets waiting for a match
-const rooms = new Map(); // roomId → { sockets: [ws0, ws1] }
+const rooms = new Map(); // roomId → { sockets: [ws|null, ws|null], playerIds: [string, string], moveDeadline: number|null, reconnectTimer: timerId|null }
 const socketToRoom = new Map(); // ws → { roomId, playerIndex }
+const playerIdToRoom = new Map(); // playerId → { roomId, playerIndex }
 let nextRoomId = 1;
+
+function generatePlayerId() {
+  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+}
 
 function send(ws, msg) {
   if (ws.readyState === ws.OPEN) {
     ws.send(JSON.stringify(msg));
   }
+}
+
+function destroyRoom(roomId) {
+  const room = rooms.get(roomId);
+  if (!room) return;
+  if (room.reconnectTimer) clearTimeout(room.reconnectTimer);
+  for (const pid of room.playerIds) {
+    playerIdToRoom.delete(pid);
+  }
+  for (const sock of room.sockets) {
+    if (sock) socketToRoom.delete(sock);
+  }
+  rooms.delete(roomId);
+  logger.info({ roomId }, "Room destroyed");
 }
 
 function cleanupSocket(ws) {
@@ -53,21 +73,43 @@ function cleanupSocket(ws) {
     waitingQueue.splice(queueIdx, 1);
   }
 
-  // Remove from room
+  // Handle room disconnect with reconnect grace period
   const info = socketToRoom.get(ws);
   if (info) {
     const { roomId, playerIndex } = info;
     const room = rooms.get(roomId);
+    socketToRoom.delete(ws);
     if (room) {
+      room.sockets[playerIndex] = null;
+
       const otherIdx = playerIndex === 0 ? 1 : 0;
       const otherSocket = room.sockets[otherIdx];
-      if (otherSocket) {
-        send(otherSocket, { type: "game:opponent_disconnected" });
-        socketToRoom.delete(otherSocket);
+
+      // Calculate grace period from remaining move time
+      let gracePeriod = MOVE_TIMEOUT_MS;
+      if (room.moveDeadline) {
+        gracePeriod = Math.max(0, room.moveDeadline - Date.now());
       }
-      rooms.delete(roomId);
+
+      // Notify opponent that player is reconnecting (not gone yet)
+      if (otherSocket) {
+        send(otherSocket, { type: "game:opponent_reconnecting" });
+      }
+
+      logger.info({ roomId, playerIndex, gracePeriod }, "Player disconnected, starting reconnect grace period");
+
+      // Clear any existing reconnect timer (e.g. if both players disconnect simultaneously)
+      if (room.reconnectTimer) clearTimeout(room.reconnectTimer);
+
+      // Start grace timer — if player doesn't reconnect in time, destroy room
+      room.reconnectTimer = setTimeout(() => {
+        room.reconnectTimer = null;
+        if (otherSocket && otherSocket.readyState === otherSocket.OPEN) {
+          send(otherSocket, { type: "game:opponent_disconnected" });
+        }
+        destroyRoom(roomId);
+      }, gracePeriod);
     }
-    socketToRoom.delete(ws);
   }
 }
 
@@ -108,13 +150,17 @@ wss.on("connection", (ws) => {
         } else {
           // Match found
           const roomId = String(nextRoomId++);
-          const room = { sockets: [matched, ws] };
+          const playerId0 = generatePlayerId();
+          const playerId1 = generatePlayerId();
+          const room = { sockets: [matched, ws], playerIds: [playerId0, playerId1], moveDeadline: null, reconnectTimer: null };
           rooms.set(roomId, room);
           socketToRoom.set(matched, { roomId, playerIndex: 0 });
           socketToRoom.set(ws, { roomId, playerIndex: 1 });
+          playerIdToRoom.set(playerId0, { roomId, playerIndex: 0 });
+          playerIdToRoom.set(playerId1, { roomId, playerIndex: 1 });
 
-          send(matched, { type: "game:matched", roomId, playerIndex: 0 });
-          send(ws, { type: "game:matched", roomId, playerIndex: 1 });
+          send(matched, { type: "game:matched", roomId, playerIndex: 0, playerId: playerId0 });
+          send(ws, { type: "game:matched", roomId, playerIndex: 1, playerId: playerId1 });
 
           logger.info({ roomId, waiting: waitingQueue.length, connected: wss.clients.size, inGame: rooms.size * 2 }, "Players matched, game starting");
         }
@@ -143,6 +189,10 @@ wss.on("connection", (ws) => {
         if (!info) return;
         const room = rooms.get(info.roomId);
         if (!room) return;
+
+        // Track move deadline for reconnect grace period
+        room.moveDeadline = Date.now() + MOVE_TIMEOUT_MS;
+
         const otherIdx = info.playerIndex === 0 ? 1 : 0;
         const otherSocket = room.sockets[otherIdx];
         if (otherSocket) {
@@ -161,10 +211,8 @@ wss.on("connection", (ws) => {
         const otherSocket = room.sockets[otherIdx];
         if (otherSocket) {
           send(otherSocket, { type: "game:opponent_timed_out" });
-          socketToRoom.delete(otherSocket);
         }
-        rooms.delete(info.roomId);
-        socketToRoom.delete(ws);
+        destroyRoom(info.roomId);
         logger.info({ roomId: info.roomId }, "Player timed out");
         break;
       }
@@ -178,11 +226,58 @@ wss.on("connection", (ws) => {
         const otherSocket = room.sockets[otherIdx];
         if (otherSocket) {
           send(otherSocket, { type: "game:opponent_resigned" });
-          socketToRoom.delete(otherSocket);
         }
-        rooms.delete(info.roomId);
-        socketToRoom.delete(ws);
+        destroyRoom(info.roomId);
         logger.info({ roomId: info.roomId }, "Player resigned");
+        break;
+      }
+
+      case "game:reconnect": {
+        const { playerId } = msg;
+        if (!playerId) return;
+
+        const roomInfo = playerIdToRoom.get(playerId);
+        if (!roomInfo) {
+          send(ws, { type: "game:reconnect_failed" });
+          logger.info("Reconnect failed: no room found for playerId");
+          break;
+        }
+
+        const { roomId, playerIndex } = roomInfo;
+        const room = rooms.get(roomId);
+        if (!room) {
+          playerIdToRoom.delete(playerId);
+          send(ws, { type: "game:reconnect_failed" });
+          logger.info({ roomId }, "Reconnect failed: room no longer exists");
+          break;
+        }
+
+        // Replace the null socket slot with the new connection
+        room.sockets[playerIndex] = ws;
+        socketToRoom.set(ws, { roomId, playerIndex });
+
+        // Clear the reconnect grace timer
+        if (room.reconnectTimer) {
+          clearTimeout(room.reconnectTimer);
+          room.reconnectTimer = null;
+        }
+
+        // Send reconnected info to the reconnecting player
+        send(ws, {
+          type: "game:reconnected",
+          roomId,
+          playerIndex,
+          moveDeadline: room.moveDeadline,
+        });
+
+        // Notify the opponent
+        const otherIdx = playerIndex === 0 ? 1 : 0;
+        const otherSocket = room.sockets[otherIdx];
+        if (otherSocket) {
+          send(otherSocket, { type: "game:opponent_reconnected" });
+        }
+
+        logger.info({ roomId, playerIndex }, "Player reconnected");
         break;
       }
     }

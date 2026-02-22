@@ -41,9 +41,7 @@ const STORAGE_KEY = 'hive-v2-state'
 
 // Create game controller
 const gameController = new GameController(() => {
-  if (!networkController || !networkController.isOnline) {
-    saveState()
-  }
+  saveState()
   scheduleRedraw()
 })
 
@@ -302,3 +300,8 @@ dragController.drawAll = drawAll
 loadState()
 resize()
 dragController.init()
+
+// Auto-reconnect to online game after page refresh
+if (networkController.hasSession()) {
+  networkController.reconnect()
+}
