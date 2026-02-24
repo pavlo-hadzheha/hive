@@ -191,6 +191,14 @@ export class GameController {
     this.onStateChange('load')
   }
 
+  /**
+   * Pass the current player's turn (no legal moves available)
+   */
+  passTurn() {
+    this.#advanceTurn()
+    this.onStateChange('move')
+  }
+
   #advanceTurn() {
     if (this.state.currentPlayer === 0) {
       this.state.player1Turns++

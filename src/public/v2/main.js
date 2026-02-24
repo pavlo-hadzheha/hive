@@ -9,6 +9,8 @@ import { getActiveAlerts, hasActiveAlerts } from './ui/alert.js'
 import { drawAlerts } from './renderer/alert-renderer.js'
 import { NetworkController } from './network/network-controller.js'
 import { drawOnlineStatus, drawMatchmakingOverlay, drawMoveTimer } from './renderer/online-renderer.js'
+import { AIController } from './ai/ai-controller.js'
+import { drawAISetupOverlay, hitTestAISetup, drawAIStatus, drawAIThinking } from './renderer/ai-renderer.js'
 import { AudioController } from './audio/audio-controller.js'
 import { drawAudioControls, isPointInMuteBtn, getSliderValue } from './renderer/audio-controls-renderer.js'
 
@@ -72,6 +74,18 @@ const networkController = new NetworkController(gameController, () => {
   scheduleRedraw()
 })
 
+// Create AI controller
+const aiController = new AIController(gameController, () => {
+  buttons = createButtons()
+  dragController.buttons = buttons
+  dragController.disabled = aiController.status === 'setup'
+  dragController.localPlayerIndex = aiController.isActive ? (1 - aiController.aiPlayerIndex) : dragController.localPlayerIndex
+  if (!aiController.isActive && !networkController.isOnline) {
+    dragController.localPlayerIndex = null
+  }
+  scheduleRedraw()
+})
+
 // Persistence
 function saveState() {
   try {
@@ -94,11 +108,12 @@ function loadState() {
 let buttons = []
 
 function createButtons() {
-  const status = networkController ? networkController.status : 'disconnected'
+  const netStatus = networkController ? networkController.status : 'disconnected'
+  const aiStatus = aiController ? aiController.status : 'idle'
   const btns = []
 
-  // Only show board controls when not in matchmaking overlay
-  if (status !== 'connecting' && status !== 'queued') {
+  // Only show board controls when not in overlay
+  if (netStatus !== 'connecting' && netStatus !== 'queued' && aiStatus !== 'setup') {
     btns.push(createButton(boardWidth / 2 - 50, 10, 100, 30, 'Reset View', () => {
       boardRenderer.setViewState(0, 0, 1)
       scheduleRedraw()
@@ -113,7 +128,33 @@ function createButtons() {
     }))
   }
 
-  if (status === 'disconnected') {
+  // AI setup overlay buttons
+  if (aiStatus === 'setup') {
+    const viewW = canvas.width / (window.devicePixelRatio || 1)
+    const viewH = canvas.height / (window.devicePixelRatio || 1)
+    const btnW = 120
+    const btnH = 40
+    const gap = 16
+    btns.push(createButton(viewW / 2 - btnW - gap / 2, viewH / 2 + 110, btnW, btnH, 'Start Game', () => {
+      aiController.start()
+    }))
+    btns.push(createButton(viewW / 2 + gap / 2, viewH / 2 + 110, btnW, btnH, 'Cancel', () => {
+      aiController.cancelSetup()
+    }))
+    return btns
+  }
+
+  // AI active — show leave button
+  if (aiController.isActive) {
+    btns.push(createButton(10, 10, 100, 30, 'Leave Game', () => {
+      aiController.stop()
+      gameController.reset()
+      boardRenderer.setViewState(0, 0, 1)
+    }))
+    return btns
+  }
+
+  if (netStatus === 'disconnected') {
     btns.push(createButton(10, 10, 90, 30, 'New Game', () => {
       gameController.reset()
       boardRenderer.setViewState(0, 0, 1)
@@ -121,7 +162,10 @@ function createButtons() {
     btns.push(createButton(10, 50, 100, 30, 'Play Online', () => {
       networkController.connect()
     }))
-  } else if (status === 'connecting' || status === 'queued') {
+    btns.push(createButton(10, 90, 100, 30, 'Play vs AI', () => {
+      aiController.enterSetup()
+    }))
+  } else if (netStatus === 'connecting' || netStatus === 'queued') {
     const viewW = canvas.width / (window.devicePixelRatio || 1)
     const viewH = canvas.height / (window.devicePixelRatio || 1)
     const cancelW = 120
@@ -129,7 +173,7 @@ function createButtons() {
     btns.push(createButton(viewW / 2 - cancelW / 2, viewH / 2 + 70, cancelW, cancelH, 'Cancel', () => {
       networkController.leaveQueue()
     }))
-  } else if (status === 'playing') {
+  } else if (netStatus === 'playing') {
     btns.push(createButton(10, 10, 100, 30, 'Leave Game', () => {
       networkController.resign()
       gameController.reset()
@@ -205,10 +249,12 @@ function drawAll() {
   // Board border
   boardRenderer.drawBorder()
 
-  // Buttons (Cancel is drawn separately on the matchmaking overlay)
-  for (const button of buttons) {
-    if (button.text === 'Cancel') continue
-    drawButton(ctx, button)
+  // Buttons (Cancel is drawn separately on overlays; AI setup buttons drawn on overlay)
+  if (!aiController?.isSetup) {
+    for (const button of buttons) {
+      if (button.text === 'Cancel') continue
+      drawButton(ctx, button)
+    }
   }
 
   // Mask outside board area
@@ -224,6 +270,16 @@ function drawAll() {
   // Online status
   if (networkController && networkController.isOnline) {
     drawOnlineStatus(ctx, networkController.status, networkController.localPlayerIndex, boardWidth, 0, panelWidth)
+  }
+
+  // AI status
+  if (aiController && aiController.isActive) {
+    drawAIStatus(ctx, aiController.difficulty, aiController.aiPlayerIndex, boardWidth, 0, panelWidth)
+  }
+
+  // AI thinking indicator
+  if (aiController && aiController.status === 'thinking') {
+    drawAIThinking(ctx, boardWidth / 2, 55)
   }
 
   // Move timer (online play) — centered on board, below top buttons
@@ -264,9 +320,21 @@ function drawAll() {
     }
   }
 
-  // Keep redrawing while alerts, queued animation, or move timer are active
+  // AI setup overlay (drawn on top of everything)
+  if (aiController && aiController.isSetup) {
+    const viewW = canvas.width / (window.devicePixelRatio || 1)
+    const viewH = canvas.height / (window.devicePixelRatio || 1)
+    drawAISetupOverlay(ctx, viewW, viewH, aiController.selectedColor, aiController.selectedDifficulty)
+    // Draw Start/Cancel buttons on overlay
+    for (const button of buttons) {
+      drawButton(ctx, button)
+    }
+  }
+
+  // Keep redrawing while alerts, queued animation, move timer, or AI thinking are active
   const hasTimer = networkController && networkController.status === 'playing' && networkController.getRemainingTime() !== null
-  if (hasActiveAlerts() || isSearching || hasTimer) {
+  const isAIThinking = aiController && aiController.status === 'thinking'
+  if (hasActiveAlerts() || isSearching || hasTimer || isAIThinking) {
     scheduleRedraw()
   }
 }
@@ -333,6 +401,22 @@ canvas.addEventListener('mousedown', (e) => {
 
   // Resume audio context on first interaction
   audioController.resumeContext()
+
+  // AI setup overlay hit-testing (color + difficulty)
+  if (aiController && aiController.isSetup) {
+    const viewW = canvas.width / (window.devicePixelRatio || 1)
+    const viewH = canvas.height / (window.devicePixelRatio || 1)
+    const hit = hitTestAISetup(viewW, viewH, x, y)
+    if (hit) {
+      if (hit.type === 'color') {
+        aiController.selectedColor = hit.value
+      } else if (hit.type === 'difficulty') {
+        aiController.selectedDifficulty = hit.value
+      }
+      scheduleRedraw()
+      // Don't stop propagation — let buttons (Start/Cancel) still work below
+    }
+  }
 
   if (isPointInMuteBtn(audioLayout, x, y)) {
     audioController.toggleMute()
